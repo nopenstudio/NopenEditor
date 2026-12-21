@@ -24,13 +24,14 @@ import studio.nopen.editor.R
 import studio.nopen.editor.runtime.ConsoleBuffer
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NopenRuntimeBridge
+import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
 internal class RunScreen(
     context: Context,
     private val bridge: NopenRuntimeBridge,
     onBack: () -> Unit,
-    private val onJump: (Int) -> Unit,
+    private val onJump: (String?, Int) -> Unit,
 ) : LinearLayout(context) {
     private val main = Handler(Looper.getMainLooper())
     private val buffer = ConsoleBuffer()
@@ -47,7 +48,8 @@ internal class RunScreen(
         selector = Color.TRANSPARENT.toDrawable()
         setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
         setOnItemClickListener { _, _, position, _ ->
-            this@RunScreen.adapter.getItem(position).sourceLine?.let(onJump)
+            val line = this@RunScreen.adapter.getItem(position)
+            line.sourceLine?.let { onJump(line.sourcePath, it) }
         }
     }
     private val input = EditText(context).apply {
@@ -66,6 +68,17 @@ internal class RunScreen(
         .apply { contentDescription = "Gönder" }
     private val stopButton = context.action("■", background = Palette.accent, size = 18f, radius = 12) { stop() }
         .apply { contentDescription = "Durdur" }
+    private val restartButton = context.action("↻", size = 18f) {
+        val request = lastRequest
+        if (request != null) start(request, lastController, showingGame)
+    }.apply { contentDescription = "Oturumu yeniden başlat" }
+    private val runStatus = context.label(size = 12f, color = Palette.muted).apply {
+        setPadding(context.dp(14), context.dp(6), context.dp(14), context.dp(6))
+    }
+    private var lastRequest: NopenRuntimeBridge.Request? = null
+    private var lastController = false
+    private var phase: Phase? = null
+    private var fps: Int? = null
     private val drawConsole = Runnable { renderConsole() }
     private var renderQueued = false
     private var session: NopenRuntimeBridge.Session? = null
@@ -84,6 +97,7 @@ internal class RunScreen(
             source.setSingleLine()
             source.ellipsize = TextUtils.TruncateAt.MIDDLE
             addView(source, LayoutParams(0, -1, 1f).apply { marginEnd = context.dp(10) })
+            addView(restartButton, LayoutParams(context.dp(48), context.dp(48)))
             addView(stopButton, LayoutParams(context.dp(48), context.dp(48)))
         }, LayoutParams(-1, context.dp(63)))
         addView(context.row().apply {
@@ -93,6 +107,7 @@ internal class RunScreen(
         }, LayoutParams(-1, context.dp(48)))
         addView(context.rule(), LayoutParams(-1, context.dp(1)))
 
+        console.addView(runStatus)
         console.addView(FrameLayout(context).apply {
             background = context.rounded(Palette.panel, 12, Palette.border)
             addView(terminal, FrameLayout.LayoutParams(-1, -1))
@@ -122,25 +137,49 @@ internal class RunScreen(
         setInputEnabled(false)
     }
 
-    fun start(request: NopenRuntimeBridge.Request, showController: Boolean) {
+    fun start(request: NopenRuntimeBridge.Request, showController: Boolean, keepGame: Boolean = false) {
         stop()
-        selectGame(false)
+        lastRequest = request
+        lastController = showController
+        selectGame(keepGame)
+        fps = null
+        phase = null
         requestFocus()
-        source.text = request.relativePath
+        source.text = if (request.isDraft) context.getString(R.string.runtime_draft_path, request.relativePath) else request.relativePath
         buffer.clear()
         renderConsole()
         terminal.setSelection(0)
         input.text.clear()
-        game.reset(showController)
+        game.reset(showController, bridge.engineConnected)
+        updatePhase(Phase.CHECKING_SOURCE)
         val ticket = generation
         session = bridge.start(request, object : NopenRuntimeBridge.Listener {
-            override fun onOutput(line: ConsoleLine) = postCurrent(ticket) { append(line) }
+            private val pending = ConsoleBuffer()
+            private val pendingLock = Any()
+            private var drainScheduled = false
+
+            override fun onOutput(line: ConsoleLine) {
+                synchronized(pendingLock) {
+                    pending.append(line)
+                    if (drainScheduled) return
+                    drainScheduled = true
+                }
+                postCurrent(ticket) {
+                    val batch = synchronized(pendingLock) {
+                        drainScheduled = false
+                        pending.snapshot().also { pending.clear() }
+                    }
+                    batch.forEach(::append)
+                }
+            }
 
             override fun onInputRequested(waiting: Boolean) = postCurrent(ticket) { setInputEnabled(waiting) }
 
-            override fun onStatus(status: String, framesPerSecond: Int?) = postCurrent(ticket) {
-                game.setStatus(status, framesPerSecond)
-                if (status == "Tamamlandı") append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
+            override fun onPhase(phase: Phase) = postCurrent(ticket) { updatePhase(phase) }
+
+            override fun onMeasuredFps(framesPerSecond: Int?) = postCurrent(ticket) {
+                fps = framesPerSecond
+                phase?.let { game.setStatus(context.getString(phaseLabel(it)), fps) }
             }
         })
         game.attach(session)
@@ -151,7 +190,11 @@ internal class RunScreen(
     fun stop() {
         generation++
         game.attach(null)
-        if (session != null) game.setStatus(context.getString(R.string.runtime_stopped), 0)
+        if (session != null && (phase == Phase.CHECKING_SOURCE || phase == Phase.COMPILING ||
+                phase == Phase.RUNNING || phase == Phase.WAITING_FOR_INPUT || phase == Phase.PAUSED)) {
+            fps = null
+            updatePhase(Phase.CANCELLED)
+        }
         session?.close()
         session = null
         stopButton.isEnabled = false
@@ -162,6 +205,29 @@ internal class RunScreen(
         setInputEnabled(false)
     }
 
+    private fun updatePhase(next: Phase) {
+        if (phase == next) return
+        phase = next
+        val status = context.getString(phaseLabel(next))
+        runStatus.text = context.getString(R.string.runtime_backend_status, bridge.backendName, status)
+        game.setStatus(status, fps)
+        if (next == Phase.COMPLETED) append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
+        if (next == Phase.COMPLETED || next == Phase.VALIDATION_ERROR ||
+            next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) setInputEnabled(false)
+    }
+
+    private fun phaseLabel(phase: Phase): Int = when (phase) {
+        Phase.CHECKING_SOURCE -> R.string.runtime_checking
+        Phase.COMPILING -> R.string.runtime_compiling
+        Phase.RUNNING -> R.string.runtime_running
+        Phase.WAITING_FOR_INPUT -> R.string.runtime_waiting
+        Phase.PAUSED -> R.string.runtime_paused
+        Phase.COMPLETED -> R.string.runtime_completed
+        Phase.VALIDATION_ERROR -> R.string.runtime_validation_error
+        Phase.EXECUTION_ERROR -> R.string.runtime_execution_error
+        Phase.CANCELLED -> R.string.runtime_stopped
+    }
+
     private fun postCurrent(ticket: Int, action: () -> Unit) {
         main.post { if (generation == ticket) action() }
     }
@@ -170,7 +236,7 @@ internal class RunScreen(
         if (showGame) hideKeyboard()
         showingGame = showGame
         console.visibility = if (showGame) GONE else VISIBLE
-        game.visibility = if (showGame) VISIBLE else GONE
+        game.setSceneVisible(showGame)
         if (!showGame) unreadError = false
         consoleTab.update(!showGame, unreadError)
         gameTab.update(showGame, false)
@@ -268,7 +334,10 @@ internal class RunScreen(
             }
             val line = getItem(position)
             val text = cell.getChildAt(0) as TextView
-            text.text = line.sourceLine?.let { context.getString(R.string.console_source_line, it, line.text) } ?: line.text
+            text.text = line.sourceLine?.let {
+                if (line.sourcePath != null) context.getString(R.string.console_file_source_line, line.sourcePath, it, line.text)
+                else context.getString(R.string.console_source_line, it, line.text)
+            } ?: line.text
             text.background = if (line.kind == ConsoleLine.Kind.ERROR) {
                 context.ripple(Palette.errorSurface, 8, Palette.errorBorder)
             } else null

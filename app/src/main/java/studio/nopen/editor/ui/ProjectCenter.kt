@@ -100,14 +100,16 @@ internal class ProjectCenter(
                 val manifest = node?.let { ProjectManifest.parse(it.readText()) }
                 val edited = maxOf(workspace.lastEditedAt, workspace.root.lastModified, node?.lastModified ?: 0,
                     manifest?.let { workspace.resolve(it.entry)?.lastModified } ?: 0)
-                Recent(workspace, manifest?.name ?: workspace.root.name, manifest != null, edited)
+                Recent(workspace, manifest?.name ?: workspace.displayName, manifest != null, edited,
+                    if (!workspace.root.writable) "Salt okunur" else if (workspace.external) "Harici • Kopya kaydı" else "Yerel")
             }
             details.getOrElse {
-                Recent(workspace, workspace.root.name, false, workspace.lastEditedAt,
-                    "${workspace.root.name} proje bilgileri okunamadı.")
+                Recent(workspace, workspace.displayName, false, workspace.lastEditedAt,
+                    if (workspace.accessError != null) "Erişim yok" else "Manifest okunamadı",
+                    workspace.accessError ?: "${workspace.displayName} proje bilgileri okunamadı.")
             }
         }
-        for (project in recent.sortedByDescending { it.edited }) {
+        for (project in recent.sortedByDescending { maxOf(it.edited, it.workspace.lastOpenedAt) }) {
             addCard(project)
         }
         return recent.firstNotNullOfOrNull { it.warning }
@@ -123,7 +125,7 @@ internal class ProjectCenter(
             DateUtils.getRelativeTimeSpanString(project.edited, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
         } else "Son düzenleme bilinmiyor"
         val fileLabel = if (project.isProject) ProjectManifest.FILE_NAME else "Klasör"
-        val description = context.label("$fileLabel • $whenEdited", 12f, Palette.muted).apply {
+        val description = context.label("$fileLabel • $whenEdited\n${project.access}", 12f, Palette.muted).apply {
             setPadding(0, context.dp(4), 0, 0)
         }
         val card = context.row().apply {
@@ -152,6 +154,7 @@ internal class ProjectCenter(
         val name: String,
         val isProject: Boolean,
         val edited: Long,
+        val access: String,
         val warning: String? = null,
     )
 

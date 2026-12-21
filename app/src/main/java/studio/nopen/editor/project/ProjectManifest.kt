@@ -33,5 +33,5 @@ data class ProjectManifest(
 }
 
 internal fun isWorkspaceName(name: String): Boolean =
-    name.isNotBlank() && name != "." && name != ".." &&
+    name.isNotBlank() && name.toByteArray(Charsets.UTF_8).size <= 255 && name != "." && name != ".." &&
         name.none { it == '/' || it == '\\' || it.isISOControl() }

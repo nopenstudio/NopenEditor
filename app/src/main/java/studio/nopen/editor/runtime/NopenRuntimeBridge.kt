@@ -2,28 +2,37 @@ package studio.nopen.editor.runtime
 
 import android.view.Surface
 
-/** An execution owns its input and rendering surface until [Session.close] is called. */
+/** A backend receives a source snapshot and owns execution until [Session.close]. */
 interface NopenRuntimeBridge {
     enum class Control { UP, DOWN, LEFT, RIGHT, A, B }
+    enum class Phase { CHECKING_SOURCE, COMPILING, RUNNING, WAITING_FOR_INPUT, PAUSED, COMPLETED, VALIDATION_ERROR, EXECUTION_ERROR, CANCELLED }
 
-    data class Request(val projectId: String, val relativePath: String, val source: String)
+    data class Request(
+        val projectId: String,
+        val relativePath: String,
+        val source: String,
+        val isDraft: Boolean = false,
+    )
+
+    val backendName: String
+    val engineConnected: Boolean get() = false
 
     interface Listener {
-        /** Can be called from a runtime thread. Source line numbers are one-based. */
+        /** Callbacks can arrive on a backend thread. Source line and column, when available, are one-based. */
         fun onOutput(line: ConsoleLine)
         fun onInputRequested(waiting: Boolean)
-        fun onStatus(status: String, framesPerSecond: Int? = null)
+        fun onPhase(phase: Phase)
+        fun onMeasuredFps(framesPerSecond: Int?) = Unit
     }
 
     interface Session : AutoCloseable {
         fun submitInput(text: String)
-
-        /** A null surface detaches the renderer. The caller still owns the surface. */
+        fun setPaused(paused: Boolean) = Unit
+        /** A null surface detaches the renderer synchronously. The caller owns the surface. */
         fun setSurface(surface: Surface?, width: Int, height: Int)
-
-        /** Optional viewport controls, called from the same thread as [setSurface]. */
         fun setWireframe(enabled: Boolean) = Unit
         fun setControl(control: Control, pressed: Boolean) = Unit
+        override fun close()
     }
 
     fun start(request: Request, listener: Listener): Session

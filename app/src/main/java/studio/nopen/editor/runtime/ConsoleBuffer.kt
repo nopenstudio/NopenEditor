@@ -2,7 +2,7 @@ package studio.nopen.editor.runtime
 
 import java.util.ArrayDeque
 
-data class ConsoleLine(val text: String, val kind: Kind = Kind.OUTPUT, val sourceLine: Int? = null) {
+data class ConsoleLine(val text: String, val kind: Kind = Kind.OUTPUT, val sourceLine: Int? = null, val sourcePath: String? = null) {
     enum class Kind { OUTPUT, INPUT, STATUS, ERROR }
 }
 

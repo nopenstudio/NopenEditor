@@ -177,7 +177,7 @@ internal class ProjectDrawer(
         for (directory in allWorkspaces) {
             val active = directory.id == workspace?.id
             body.addView(context.action(
-                directory.root.name.ifEmpty { directory.id }, if (active) Palette.errorText else Palette.text,
+                directory.displayName.ifEmpty { directory.id }, if (active) Palette.errorText else Palette.text,
                 if (active) Palette.raised else Palette.panel,
             ) { onSwitchDirectory(directory) }.apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -188,6 +188,12 @@ internal class ProjectDrawer(
     }
 
     private fun showTree(active: Workspace) {
+        active.accessError?.let {
+            note(it, Palette.errorText)
+            showDrafts(active)
+            return
+        }
+        if (!active.root.writable) note("Salt okunur klasör", Palette.muted)
         val parent = active.resolve(active.selectedDirectory)
         if (parent?.writable == true) {
             buttons("Dosya", onNewFile, "+ Klasör", onNewFolder, container = projectActions)
@@ -207,7 +213,9 @@ internal class ProjectDrawer(
         val selected = path == if (folder) active.selectedDirectory else active.activeFile
         val code = node.name.endsWith(".ns")
         val marker = if (!folder) "·" else if (open) "⌄" else "›"
-        val caption = "$marker  ${node.name}${if (folder && path.isNotEmpty()) "/" else ""}"
+        val suffix = if (folder && path.isNotEmpty()) "/" else ""
+        val access = if (!node.writable && (folder || code)) " · Salt okunur" else ""
+        val caption = "$marker  ${node.name}$suffix$access"
         val item = if (folder || code) {
             context.action(caption, if (selected) Palette.errorText else Palette.text, size = 13f) {
                 if (folder) {
@@ -242,6 +250,8 @@ internal class ProjectDrawer(
 
     private fun showTools(active: Workspace) {
         body.addView(context.action("Proje ayarları", Palette.text, Palette.raised, outline = Palette.border, onClick = onSettings))
+        showDrafts(active)
+        if (active.availableRoot == null) return
         note(".nbl kütüphaneleri", Palette.text)
         val libraries = active.resolve("libs")?.takeIf { it.isDirectory }?.let { directory ->
             collectLibraries(directory, "libs").sorted()
@@ -250,6 +260,14 @@ internal class ProjectDrawer(
         else libraries.forEach { note(it) }
         note("POLICY_REQUEST", Palette.text)
         note("İzin istekleri, çalışma zamanı bağlandığında burada gösterilecek.")
+    }
+
+    private fun showDrafts(active: Workspace) {
+        if (active.draftPaths.isEmpty()) return
+        note("Korunan taslaklar", Palette.text)
+        active.draftPaths.forEach { path ->
+            body.addView(context.action(path, Palette.errorText) { onOpenFile(path) })
+        }
     }
 
     private fun collectLibraries(directory: WorkspaceNode, path: String): List<String> = buildList {

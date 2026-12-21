@@ -25,11 +25,15 @@ import studio.nopen.editor.ui.dp
 import kotlin.math.min
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
-internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit) : LinearLayout(context) {
+internal class CodeEditor(context: Context, private val onEdit: (String, TextEdit?) -> Unit) : LinearLayout(context) {
     private val textField = IndentedEditText(context)
     private val gutter = LineNumbers(context, textField)
     private val highlight = Runnable { highlightNow() }
     private var loading = false
+    private var replaying = false
+    private var removed = ""
+    private var before = Selection()
+    private var edit: TextEdit? = null
     var writable = true
         private set
 
@@ -56,16 +60,33 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
             textDirection = View.TEXT_DIRECTION_LTR
             if (Build.VERSION.SDK_INT >= 29) setTextCursorDrawable(R.drawable.ic_editor_cursor)
 
-            setOnScrollChangeListener { _, _, _, _, _ -> gutter.invalidate() }
+            setOnScrollChangeListener { _, _, _, _, _ ->
+                gutter.invalidate()
+                scheduleHighlight()
+            }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleHighlight() }
             addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                    if (!loading && !replaying) {
+                        removed = s?.subSequence(start, start + count)?.toString().orEmpty()
+                        before = selection
+                    }
+                }
+
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (!loading && !replaying && s != null) {
+                        edit = TextEdit(start, removed, s.subSequence(start, start + count).toString(),
+                            this@CodeEditor.before, Selection(start + count))
+                    }
+                }
+
                 override fun afterTextChanged(s: Editable) {
                     gutter.invalidate()
                     if (!loading) {
-                        onEdit(s.toString())
-                        removeCallbacks(highlight)
-                        postDelayed(highlight, 100L)
+                        val change = if (replaying) null else edit
+                        edit = null
+                        onEdit(s.toString(), change)
+                        scheduleHighlight()
                     }
                 }
             })
@@ -76,7 +97,9 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
 
     val cursor: Int get() = textField.selectionStart.coerceAtLeast(0)
 
-    fun show(text: String, selection: Int, writable: Boolean) {
+    val selection get() = Selection(cursor, textField.selectionEnd.coerceAtLeast(0))
+
+    fun show(text: String, selection: Selection, writable: Boolean) {
         textField.removeCallbacks(highlight)
         this.writable = writable
         loading = true
@@ -90,9 +113,31 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
         textField.isCursorVisible = writable
         textField.setText(text)
         textField.setHorizontallyScrolling(true)
-        textField.setSelection(selection.coerceIn(0, text.length))
+        applySelection(selection)
         loading = false
-        highlightNow()
+        scheduleHighlight()
+    }
+
+    fun applyEdit(edit: TextEdit, undo: Boolean) {
+        replaying = true
+        try {
+            val removed = if (undo) edit.inserted else edit.removed
+            val inserted = if (undo) edit.removed else edit.inserted
+            textField.text.replace(edit.start, edit.start + removed.length, inserted)
+            applySelection(if (undo) edit.before else edit.after)
+        } finally {
+            replaying = false
+        }
+    }
+
+    private fun applySelection(selection: Selection) {
+        val length = textField.length()
+        textField.setSelection(selection.start.coerceIn(0, length), selection.end.coerceIn(0, length))
+    }
+
+    private fun scheduleHighlight() {
+        textField.removeCallbacks(highlight)
+        textField.postDelayed(highlight, 75L)
     }
 
     fun insert(text: String, cursorOffset: Int = text.length) {
@@ -130,7 +175,14 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
     private fun highlightNow() {
         val text = textField.text ?: return
         text.getSpans(0, text.length, SyntaxColor::class.java).forEach(text::removeSpan)
-        for (token in NopenSyntax.tokenize(text)) {
+        val layout = textField.layout ?: return
+        val top = textField.scrollY - textField.totalPaddingTop
+        val first = (layout.getLineForVertical(top) - 3).coerceAtLeast(0)
+        val last = (layout.getLineForVertical(top + textField.height) + 3).coerceAtMost(layout.lineCount - 1)
+        val from = layout.getLineStart(first).coerceIn(0, text.length)
+        val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
+        if (until <= from) return
+        for (token in NopenSyntax.tokenize(text.subSequence(from, until))) {
             val color = when (token.kind) {
                 NopenSyntax.Kind.KEYWORD -> Palette.errorText
                 NopenSyntax.Kind.BOOLEAN -> Palette.syntaxBoolean
@@ -139,7 +191,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
                 NopenSyntax.Kind.STRING -> Palette.syntaxString
                 NopenSyntax.Kind.SUFFIX -> Palette.syntaxSuffix
             }
-            text.setSpan(SyntaxColor(color), token.start, token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(SyntaxColor(color), from + token.start, from + token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
