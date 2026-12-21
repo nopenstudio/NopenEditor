@@ -7,8 +7,10 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceNode
 import studio.nopen.editor.project.isWorkspaceName
@@ -27,8 +29,9 @@ internal class ProjectDrawer(
 ) : LinearLayout(context) {
     private enum class Page(val title: String) { PROJECT("Projem"), DIRECTORIES("Dizinler"), TOOLS("Araçlar") }
 
-    private val handle = context.action("⌃", Palette.muted) { setExpanded(!expanded) }
+    private val handle = context.action("") { setExpanded(!expanded) }
     private val tabs = context.row()
+    private val projectActions = context.column()
     private val body = context.column()
     private val scroll = ScrollView(context).apply { addView(body) }
     private var page = Page.PROJECT
@@ -39,15 +42,26 @@ internal class ProjectDrawer(
     private var startHeight = 0
     private var dragging = false
     private var availableHeight = 0
-    private val compactHeight get() = context.dp(76)
+    private val compactHeight get() = context.dp(73)
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Palette.panel)
-        addView(context.rule(), LayoutParams(LayoutParams.MATCH_PARENT, context.dp(1)))
-        addView(handle, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(27)))
+        background = context.rounded(Palette.panel, 0, Palette.border).apply {
+            val radius = context.dp(20).toFloat()
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+        }
+        addView(FrameLayout(context).apply {
+            addView(android.view.View(context).apply {
+                background = context.rounded(Palette.muted, 3)
+                alpha = .55f
+            }, FrameLayout.LayoutParams(context.dp(36), context.dp(4), Gravity.CENTER))
+            addView(handle, FrameLayout.LayoutParams(-1, -1))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(25)))
         addView(tabs, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)))
+        addView(projectActions, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        projectActions.setPadding(context.dp(12), context.dp(5), context.dp(12), 0)
+        projectActions.visibility = GONE
         handle.contentDescription = "Alt paneli aç veya kapat"
         handle.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -103,7 +117,7 @@ internal class ProjectDrawer(
         return true
     }
 
-    private fun maxHeight() = maxOf(compactHeight, (availableHeight * .57f).toInt())
+    private fun maxHeight() = maxOf(compactHeight, (availableHeight * .52f).toInt())
 
     private fun resize(height: Int) {
         val params = layoutParams ?: return
@@ -115,31 +129,36 @@ internal class ProjectDrawer(
 
     private fun setExpanded(value: Boolean) {
         expanded = value
-        handle.text = if (expanded) "⌄" else "⌃"
         resize(if (expanded) maxHeight() else compactHeight)
         renderTabs()
         if (expanded) renderBody()
+        else projectActions.visibility = GONE
     }
 
     private fun renderTabs() {
         tabs.removeAllViews()
         for (item in Page.entries) {
-            val selected = page == item && expanded
-            val action = context.action(
-                item.title, if (selected) Palette.mint else Palette.text,
-                if (selected) Palette.raised else Palette.panel,
-            ) {
+            val selected = page == item
+            val action = context.action(item.title, if (selected) Palette.text else Palette.muted) {
                 val next = page != item || !expanded
                 page = item
                 scroll.scrollTo(0, 0)
                 setExpanded(next)
             }.apply { isSelected = selected }
-            tabs.addView(action, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            tabs.addView(context.column().apply {
+                addView(action, LayoutParams(-1, 0, 1f))
+                addView(context.indicator(selected && expanded), LayoutParams(-1, context.dp(2)).apply {
+                    marginStart = context.dp(10)
+                    marginEnd = context.dp(10)
+                })
+            }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
     }
 
     private fun renderBody() {
         body.removeAllViews()
+        projectActions.removeAllViews()
+        projectActions.visibility = GONE
         body.setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(12))
         val active = workspace
         try {
@@ -149,16 +168,16 @@ internal class ProjectDrawer(
                 Page.TOOLS -> if (active != null) showTools(active) else note("Önce bir proje veya dizin açın.")
             }
         } catch (failure: Exception) {
-            note(failure.localizedMessage ?: "Dizin bilgisi okunamadı.", Palette.coral)
+            note(failure.localizedMessage ?: "Dizin bilgisi okunamadı.", Palette.errorText)
         }
     }
 
     private fun showDirectories() {
-        buttons("Yeni Proje", onNewProject, "Klasör aç", onOpenDirectory)
+        buttons("+ Yeni Proje", onNewProject, "Klasör Aç", onOpenDirectory, primary = true)
         for (directory in allWorkspaces) {
             val active = directory.id == workspace?.id
             body.addView(context.action(
-                directory.root.name.ifEmpty { directory.id }, if (active) Palette.mint else Palette.text,
+                directory.root.name.ifEmpty { directory.id }, if (active) Palette.errorText else Palette.text,
                 if (active) Palette.raised else Palette.panel,
             ) { onSwitchDirectory(directory) }.apply {
                 gravity = Gravity.CENTER_VERTICAL
@@ -169,13 +188,16 @@ internal class ProjectDrawer(
     }
 
     private fun showTree(active: Workspace) {
+        val parent = active.resolve(active.selectedDirectory)
+        if (parent?.writable == true) {
+            buttons("Dosya", onNewFile, "+ Klasör", onNewFolder, container = projectActions)
+            projectActions.visibility = VISIBLE
+        }
         val manifest = runCatching { active.manifest() }
         val summary = manifest.getOrNull()
         if (summary != null) note("${summary.name}  ·  v${summary.version}\nGiriş: ${summary.entry}")
         else note(if (manifest.isFailure) "Manifest okunamadı." else "nopen.project.json bulunamadı.")
-        val parent = active.resolve(active.selectedDirectory)
-        note("Hedef: /${active.selectedDirectory}")
-        if (parent?.writable == true) buttons("Yeni .ns", onNewFile, "Yeni alt klasör", onNewFolder)
+        if (active.selectedDirectory.isNotEmpty()) note("Hedef: /${active.selectedDirectory}")
         treeRow(active, active.root, "", 0)
     }
 
@@ -185,9 +207,9 @@ internal class ProjectDrawer(
         val selected = path == if (folder) active.selectedDirectory else active.activeFile
         val code = node.name.endsWith(".ns")
         val marker = if (!folder) "·" else if (open) "⌄" else "›"
-        val caption = "$marker  ${node.name}"
+        val caption = "$marker  ${node.name}${if (folder && path.isNotEmpty()) "/" else ""}"
         val item = if (folder || code) {
-            context.action(caption, if (selected) Palette.mint else Palette.text, size = 13f) {
+            context.action(caption, if (selected) Palette.errorText else Palette.text, size = 13f) {
                 if (folder) {
                     active.selectedDirectory = path
                     if (!active.expandedDirectories.add(path)) active.expandedDirectories.remove(path)
@@ -204,8 +226,13 @@ internal class ProjectDrawer(
         item.ellipsize = TextUtils.TruncateAt.MIDDLE
         body.addView(item)
         if (folder && open) {
+            val order = if (path.isEmpty()) rootOrder else emptyList()
             val children = node.children().filter { isWorkspaceName(it.name) }
-                .sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
+                .sortedWith(compareBy<WorkspaceNode>(
+                    { order.indexOf(it.name).takeIf { index -> index >= 0 } ?: order.size },
+                    { !it.isDirectory },
+                    { it.name.lowercase() },
+                ))
             for (child in children) {
                 val relative = if (path.isEmpty()) child.name else "$path/${child.name}"
                 treeRow(active, child, relative, depth + 1)
@@ -214,7 +241,7 @@ internal class ProjectDrawer(
     }
 
     private fun showTools(active: Workspace) {
-        body.addView(context.action("Proje ayarları", Palette.mint, Palette.raised, onClick = onSettings))
+        body.addView(context.action("Proje ayarları", Palette.text, Palette.raised, outline = Palette.border, onClick = onSettings))
         note(".nbl kütüphaneleri", Palette.text)
         val libraries = active.resolve("libs")?.takeIf { it.isDirectory }?.let { directory ->
             collectLibraries(directory, "libs").sorted()
@@ -239,11 +266,21 @@ internal class ProjectDrawer(
         })
     }
 
-    private fun buttons(first: String, firstAction: () -> Unit, second: String, secondAction: () -> Unit) {
-        body.addView(context.row().apply {
-            addView(context.action(first, Palette.darkMint, Palette.mint, onClick = firstAction),
+    private val rootOrder = listOf(ProjectManifest.FILE_NAME, "src", "libs", "assets", "build")
+
+    private fun buttons(
+        first: String,
+        firstAction: () -> Unit,
+        second: String,
+        secondAction: () -> Unit,
+        primary: Boolean = false,
+        container: LinearLayout = body,
+    ) {
+        container.addView(context.row().apply {
+            addView(context.action(first, background = if (primary) Palette.accent else Palette.panel,
+                outline = if (primary) null else Palette.border, onClick = firstAction),
                 LayoutParams(0, context.dp(48), 1f).apply { marginEnd = context.dp(8) })
-            addView(context.action(second, Palette.mint, Palette.raised, onClick = secondAction),
+            addView(context.action(second, background = Palette.panel, outline = Palette.border, onClick = secondAction),
                 LayoutParams(0, context.dp(48), 1f))
         })
     }

@@ -13,6 +13,7 @@ internal interface WorkspaceNode {
     val name: String
     val isDirectory: Boolean
     val writable: Boolean
+    val lastModified: Long
     fun child(name: String): WorkspaceNode?
     fun children(): List<WorkspaceNode>
     fun createDirectory(name: String): WorkspaceNode
@@ -25,6 +26,7 @@ internal class LocalNode(private val file: File) : WorkspaceNode {
     override val name get() = file.name
     override val isDirectory get() = file.isDirectory
     override val writable get() = file.canWrite()
+    override val lastModified get() = file.lastModified()
     override fun child(name: String) = File(file, name).takeIf(File::exists)?.let(::LocalNode)
     override fun children() = (file.listFiles() ?: throw IOException("Dizin okunamadı.")).map(::LocalNode)
 
@@ -60,6 +62,7 @@ internal class DocumentNode private constructor(
     override val name: String,
     override val isDirectory: Boolean,
     private val flags: Int,
+    override val lastModified: Long,
 ) : WorkspaceNode {
     override val writable: Boolean
         get() {
@@ -100,6 +103,7 @@ internal class DocumentNode private constructor(
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_FLAGS,
+            Document.COLUMN_LAST_MODIFIED,
         )
 
         fun open(resolver: ContentResolver, treeUri: Uri, writeGranted: Boolean): WorkspaceNode {
@@ -114,7 +118,7 @@ internal class DocumentNode private constructor(
                     val documentUri = DocumentsContract.buildDocumentUriUsingTree(uri, cursor.getString(0))
                     nodes += DocumentNode(
                         resolver, documentUri, writeGranted, cursor.getString(1),
-                        cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getInt(3),
+                        cursor.getString(2) == Document.MIME_TYPE_DIR, cursor.getInt(3), cursor.getLong(4),
                     )
                 }
             } ?: throw IOException("Dizin okunamadı.")

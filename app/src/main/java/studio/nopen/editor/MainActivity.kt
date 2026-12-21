@@ -1,6 +1,7 @@
 package studio.nopen.editor
 
 import android.app.AlertDialog
+import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,7 +10,9 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -32,14 +35,17 @@ import studio.nopen.editor.project.isWorkspaceName
 import studio.nopen.editor.runtime.LocalNopenRuntime
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.ui.Palette
+import studio.nopen.editor.ui.ProjectCenter
 import studio.nopen.editor.ui.ProjectDrawer
 import studio.nopen.editor.ui.RunScreen
 import studio.nopen.editor.ui.action
 import studio.nopen.editor.ui.column
 import studio.nopen.editor.ui.dp
 import studio.nopen.editor.ui.horizontal
+import studio.nopen.editor.ui.indicator
 import studio.nopen.editor.ui.label
 import studio.nopen.editor.ui.row
+import studio.nopen.editor.ui.rounded
 import studio.nopen.editor.ui.rule
 
 class MainActivity : ComponentActivity() {
@@ -52,17 +58,19 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var root: FrameLayout
     private lateinit var editorScreen: LinearLayout
+    private lateinit var center: ProjectCenter
     private lateinit var editor: CodeEditor
     private lateinit var editorTabs: LinearLayout
     private lateinit var addTab: TextView
     private lateinit var workspaceTitle: TextView
     private lateinit var runButton: TextView
     private lateinit var breadcrumb: TextView
-    private lateinit var emptyState: View
     private lateinit var quickKeys: View
     private lateinit var drawer: ProjectDrawer
     private lateinit var runScreen: RunScreen
     private var runPath: String? = null
+    private var lastWarning: String? = null
+    private var projectWarning: String? = null
 
     private val openTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) safely {
@@ -85,16 +93,25 @@ class MainActivity : ComponentActivity() {
             active = workspaces[store.activeId] ?: workspaces.values.firstOrNull()
         }
         refreshEditor()
+        if (savedInstanceState?.getBoolean("editorOpen") == true && active != null) showEditor()
+        else showProjectCenter()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (runScreen.isVisible) returnToCode()
-                else if (!drawer.collapse()) {
+                else if (editorScreen.isVisible) {
+                    if (!drawer.collapse()) safely { showProjectCenter() }
+                } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
                     isEnabled = true
                 }
             }
         })
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("editorOpen", editorScreen.isVisible || runScreen.isVisible)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onPause() {
@@ -119,7 +136,14 @@ class MainActivity : ComponentActivity() {
             drawer.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
-        editorScreen = column().apply { isFocusableInTouchMode = true }
+        center = ProjectCenter(this, ::newProject, { openTree.launch(null) }, ::showAppSettings) {
+            safely { switchWorkspace(it) }
+        }
+        root.addView(center, FrameLayout.LayoutParams(-1, -1))
+        editorScreen = column().apply {
+            isFocusableInTouchMode = true
+            visibility = View.GONE
+        }
         root.addView(editorScreen, FrameLayout.LayoutParams(-1, -1))
         runScreen = RunScreen(this, LocalNopenRuntime(), ::returnToCode) { line ->
             val location = runPath
@@ -131,26 +155,39 @@ class MainActivity : ComponentActivity() {
         }.apply { visibility = View.GONE }
         root.addView(runScreen, FrameLayout.LayoutParams(-1, -1))
 
-        workspaceTitle = label(color = Palette.muted, size = 12f).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        workspaceTitle = label(size = 17f).apply {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.MIDDLE
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        runButton = action("▶ Run", background = Palette.accent, size = 15f, radius = 24) {
+            safely { runCurrent() }
         }
         editorScreen.addView(row().apply {
-            setPadding(dp(12), 0, dp(13), 0)
-            addView(label("Nopen Editor", 17f).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
-            addView(workspaceTitle, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginStart = dp(12) })
+            setPadding(dp(8), 0, dp(12), 0)
+            val home = FrameLayout(this@MainActivity).apply {
+                addView(ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_launcher_foreground)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
+                addView(action("") { safely { showProjectCenter() } }.apply {
+                    contentDescription = "Proje Merkezi"
+                }, FrameLayout.LayoutParams(-1, -1))
+            }
+            addView(home, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(workspaceTitle, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(8)
+            })
+            addView(runButton, LinearLayout.LayoutParams(-2, dp(48)))
         })
         editorTabs = row()
-        addTab = action("+", Palette.mint, size = 19f) { showNewTab() }.apply {
-            contentDescription = "Yeni sekme"
-        }
-        runButton = action("▶ Run", Palette.darkMint, Palette.mint) { safely { runCurrent() } }
+        addTab = action("+", Palette.muted, Palette.panel, size = 19f, outline = Palette.border) { showNewTab() }
+            .apply { contentDescription = "Yeni sekme" }
         editorScreen.addView(row().apply {
-            setPadding(dp(7), 0, dp(8), 0)
+            setPadding(dp(10), 0, dp(10), 0)
             addView(horizontal(editorTabs), LinearLayout.LayoutParams(0, dp(48), 1f))
-            addView(addTab, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(runButton, LinearLayout.LayoutParams(-2, dp(48)).apply { marginStart = dp(6) })
+            addView(addTab, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(5) })
         })
         editorScreen.addView(rule(), LinearLayout.LayoutParams(-1, dp(1)))
         breadcrumb = label(size = 12f, color = Palette.muted).apply {
@@ -168,37 +205,29 @@ class MainActivity : ComponentActivity() {
                 main.postDelayed(saveAfterTyping, 450L)
             }
         }
-        emptyState = column().apply {
-            gravity = Gravity.CENTER
-            setBackgroundColor(Palette.editor)
-            addView(label("Bir çalışma alanı açın", 19f))
-            addView(row().apply {
-                setPadding(0, dp(15), 0, 0)
-                addView(action("Yeni Proje", Palette.darkMint, Palette.mint, onClick = ::newProject))
-                addView(action("Klasör aç", Palette.mint, Palette.raised) { openTree.launch(null) },
-                    LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-            })
-        }
-        editorScreen.addView(FrameLayout(this).apply {
-            addView(editor, FrameLayout.LayoutParams(-1, -1))
-            addView(emptyState, FrameLayout.LayoutParams(-1, -1))
-        }, LinearLayout.LayoutParams(-1, 0, 1f))
-
+        editorScreen.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
         quickKeys = horizontal(row().apply {
-            setPadding(dp(6), 0, dp(6), 0)
-            for (key in listOf("oluştur", "ise", "tekrarla", "tut", "{", "}", "[", "]", "|", "'", ":", ".")) {
-                val insertion = if (key.length == 1) key else "$key "
-                addView(action(key, Palette.mint, Palette.raised, horizontalPadding = 11) { editor.insert(insertion) },
-                    LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(4) })
+            setBackgroundColor(Palette.panel)
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            val keys = listOf("oluştur", "ise", "tut", "{ }", "[ ]", "'", ":", "tekrarla", "|", ".")
+            for (key in keys) {
+                addView(action(key, Palette.text, Palette.raised, horizontalPadding = 11,
+                    radius = 18, outline = Palette.border) {
+                    when (key) {
+                        "{ }" -> editor.insert("{}", 1)
+                        "[ ]" -> editor.insert("[]", 1)
+                        else -> editor.insert(if (key.length == 1) key else "$key ")
+                    }
+                }.apply { typeface = Typeface.MONOSPACE }, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(6) })
             }
         })
-        editorScreen.addView(quickKeys, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(4) })
+        editorScreen.addView(quickKeys, LinearLayout.LayoutParams(-1, dp(50)))
         drawer = ProjectDrawer(
             this, ::newProject, { openTree.launch(null) }, { safely { switchWorkspace(it) } },
             { safely { openFile(it) } }, { createItem(directory = false) }, { createItem(directory = true) },
             ::projectSettings,
         )
-        editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(76)))
+        editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(73)))
         editorScreen.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) drawer.containerHeightChanged(bottom - top)
         }
@@ -208,11 +237,10 @@ class MainActivity : ComponentActivity() {
     private fun refreshEditor() {
         val workspace = active
         val file = currentFile
-        workspaceTitle.text = workspace?.root?.name.orEmpty()
-        emptyState.visibility = if (workspace == null) View.VISIBLE else View.GONE
+        workspaceTitle.text = runCatching { workspace?.manifest()?.name }.getOrNull() ?: workspace?.root?.name.orEmpty()
         breadcrumb.text = file?.let { if (it.node.writable) it.path else "${it.path}  ·  Salt okunur" }
             ?: if (workspace != null) "Projem’den bir .ns dosyası açın veya + ile oluşturun." else ""
-        breadcrumb.visibility = if (workspace == null) View.GONE else View.VISIBLE
+        breadcrumb.visibility = if (workspace != null && file?.node?.writable != true) View.VISIBLE else View.GONE
         val writable = file?.node?.writable == true
         editor.show(file?.text.orEmpty(), file?.selection ?: 0, writable)
         quickKeys.visibility = if (writable) View.VISIBLE else View.GONE
@@ -227,9 +255,14 @@ class MainActivity : ComponentActivity() {
         val workspace = active
         for ((path, file) in workspace?.tabs.orEmpty()) {
             val selected = path == workspace?.activeFile
-            val tab = row().apply { setBackgroundColor(if (selected) Palette.raised else Palette.background) }
+            val tab = column().apply {
+                background = rounded(if (selected) Palette.raised else Palette.panel, 8, Palette.border)
+            }
+            val tabContent = row()
+            tab.addView(tabContent, LinearLayout.LayoutParams(-1, 0, 1f))
+            tab.addView(indicator(selected), LinearLayout.LayoutParams(-1, dp(2)))
             val filename = file.path.substringAfterLast('/')
-            tab.addView(action(filename, if (selected) Palette.mint else Palette.text, horizontalPadding = 9) {
+            tabContent.addView(action(filename, if (selected) Palette.text else Palette.muted, horizontalPadding = 9) {
                 safely { if (currentFile?.path != path) openFile(path) }
             }.apply {
                 contentDescription = path
@@ -237,7 +270,7 @@ class MainActivity : ComponentActivity() {
                 ellipsize = TextUtils.TruncateAt.MIDDLE
                 isSelected = selected
             })
-            tab.addView(action("×", Palette.muted, horizontalPadding = 12) {
+            tabContent.addView(action("×", Palette.muted, horizontalPadding = 12) {
                 safely { closeFile(path) }
             }.apply { contentDescription = "$filename sekmesini kapat" })
             editorTabs.addView(tab, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(4) })
@@ -259,7 +292,10 @@ class MainActivity : ComponentActivity() {
     private fun saveCurrent() {
         currentFile?.apply {
             selection = editor.cursor.coerceAtMost(text.length)
-            save()
+            if (dirty) {
+                save()
+                active?.markEdited()
+            }
         }
     }
 
@@ -300,6 +336,7 @@ class MainActivity : ComponentActivity() {
         workspaces[workspace.id] = workspace
         active = workspace
         refreshEditor()
+        showEditor()
         store.persist(workspaces.values, active)
     }
 
@@ -321,6 +358,8 @@ class MainActivity : ComponentActivity() {
             check(parent.child(name) == null) { "Bu ad zaten kullanılıyor." }
             val created = if (directory) parent.createDirectory(name) else parent.createFile(name)
             val path = if (location.isEmpty()) created.name else "$location/${created.name}"
+            workspace.markEdited()
+            store.persist(workspaces.values, active)
             workspace.expandedDirectories.add(location)
             if (directory) {
                 workspace.selectedDirectory = path
@@ -334,37 +373,84 @@ class MainActivity : ComponentActivity() {
 
     private fun projectSettings() = safely {
         val workspace = active ?: return@safely
+        saveCurrent()
         val node = workspace.root.child(ProjectManifest.FILE_NAME)
-        if (node == null) {
-            Toast.makeText(this, "Bu dizinde nopen.project.json bulunamadı.", Toast.LENGTH_SHORT).show()
-            return@safely
-        }
-        val json = JSONObject(node.readText())
-        val manifest = ProjectManifest.parse(json.toString())
+        val manifestData = runCatching {
+            node?.let {
+                val json = JSONObject(it.readText())
+                json to ProjectManifest.parse(json.toString())
+            }
+        }.getOrNull()
+        val manifest = manifestData?.second
+        val canEditManifest = node?.writable == true && manifest != null
         val fields = column().apply { setPadding(dp(20), dp(6), dp(20), 0) }
-        val name = dialogField("Proje adı", manifest.name)
-        val version = dialogField("Sürüm", manifest.version)
-        val entry = dialogField("Giriş dosyası", manifest.entry)
-        listOf("Proje adı" to name, "Sürüm" to version, "Giriş dosyası" to entry).forEach { (label, field) ->
-            fields.addView(label(label, 12f, Palette.muted))
-            fields.addView(field)
-            field.isEnabled = node.writable
+        val name = dialogField("Proje adı", manifest?.name.orEmpty())
+        val version = dialogField("Sürüm", manifest?.version.orEmpty())
+        val entry = dialogField("Giriş dosyası", manifest?.entry.orEmpty())
+        if (manifest == null) {
+            fields.addView(label(if (node == null) "nopen.project.json bulunamadı." else "Manifest okunamadı.",
+                13f, Palette.muted))
+        } else {
+            listOf("Proje adı" to name, "Sürüm" to version, "Giriş dosyası" to entry).forEach { (caption, field) ->
+                fields.addView(label(caption, 12f, Palette.muted))
+                fields.addView(field)
+                field.isEnabled = canEditManifest
+            }
         }
+        val controls = CheckBox(this).apply {
+            setText(R.string.project_virtual_controls)
+            isChecked = workspace.showGameControls
+        }
+        fields.addView(controls)
         val dialog = AlertDialog.Builder(this).setTitle("Proje ayarları").setView(fields)
-            .setNegativeButton("Kapat", null).apply {
-                if (node.writable) setPositiveButton("Kaydet", null)
-            }.show()
+            .setNegativeButton("Kapat", null).setPositiveButton("Kaydet", null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
             safely {
-                val updated = ProjectManifest(name.text.toString().trim(), entry.text.toString().trim(),
-                    version.text.toString().trim())
-                check(workspace.resolve(updated.entry)?.isDirectory == false) { "Giriş dosyası bulunamadı." }
-                json.put("name", updated.name).put("version", updated.version).put("entry", updated.entry)
-                node.writeText(json.toString(2) + "\n")
-                drawer.update(workspace, workspaces.values)
+                if (canEditManifest) {
+                    val updated = ProjectManifest(name.text.toString().trim(), entry.text.toString().trim(),
+                        version.text.toString().trim())
+                    if (updated != manifest) {
+                        check(workspace.resolve(updated.entry)?.isDirectory == false) { "Giriş dosyası bulunamadı." }
+                        val json = manifestData.first
+                        json.put("name", updated.name).put("version", updated.version).put("entry", updated.entry)
+                        node.writeText(json.toString(2) + "\n")
+                        workspace.markEdited()
+                    }
+                }
+                workspace.showGameControls = controls.isChecked
+                store.persist(workspaces.values, active)
+                if (center.isVisible) showProjectCenter() else refreshEditor()
                 dialog.dismiss()
             }
         }
+    }
+
+    private fun showAppSettings() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        val text = listOfNotNull(getString(R.string.app_version, version), lastWarning, projectWarning).distinct().joinToString("\n\n")
+        AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text).setPositiveButton("Kapat", null).apply {
+            if (active != null) setNeutralButton("Proje ayarları") { _, _ -> projectSettings() }
+        }.show().setOnDismissListener {
+            lastWarning = null
+            center.setWarning(projectWarning != null)
+        }
+    }
+
+    private fun showProjectCenter() {
+        saveCurrent()
+        hideKeyboard()
+        drawer.collapse()
+        editorScreen.visibility = View.GONE
+        center.visibility = View.VISIBLE
+        projectWarning = center.show(workspaces.values)
+        center.setWarning(lastWarning != null || projectWarning != null)
+        center.requestFocus()
+    }
+
+    private fun showEditor() {
+        center.visibility = View.GONE
+        editorScreen.visibility = View.VISIBLE
+        editorScreen.requestFocus()
     }
 
     private fun nameDialog(title: String, hint: String, message: String? = null, commit: (String) -> Unit) {
@@ -408,15 +494,14 @@ class MainActivity : ComponentActivity() {
         runPath = path
         editorScreen.visibility = View.GONE
         runScreen.visibility = View.VISIBLE
-        runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, source))
+        runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, source), workspace.showGameControls)
     }
 
     private fun returnToCode() {
         hideKeyboard()
         runScreen.stop()
         runScreen.visibility = View.GONE
-        editorScreen.visibility = View.VISIBLE
-        editorScreen.requestFocus()
+        showEditor()
     }
 
     private fun hideKeyboard() {
@@ -427,7 +512,10 @@ class MainActivity : ComponentActivity() {
         try {
             action()
         } catch (failure: Exception) {
-            Toast.makeText(this, failure.localizedMessage ?: "İşlem tamamlanamadı.", Toast.LENGTH_LONG).show()
+            val message = failure.localizedMessage ?: "İşlem tamamlanamadı."
+            lastWarning = message
+            center.setWarning(true)
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
     }
 }

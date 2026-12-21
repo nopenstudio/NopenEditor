@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.Spanned
@@ -17,13 +18,15 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.core.graphics.withClip
+import studio.nopen.editor.R
 import studio.nopen.editor.ui.Palette
 import studio.nopen.editor.ui.dp
 import kotlin.math.min
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
 internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit) : LinearLayout(context) {
-    private val textField = EditText(context)
+    private val textField = IndentedEditText(context)
     private val gutter = LineNumbers(context, textField)
     private val highlight = Runnable { highlightNow() }
     private var loading = false
@@ -32,7 +35,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
 
     init {
         gravity = Gravity.TOP
-        setBackgroundColor(Palette.editor)
+        setBackgroundColor(Palette.background)
         addView(gutter, LayoutParams(context.dp(44), LayoutParams.MATCH_PARENT))
         addView(textField, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         textField.apply {
@@ -42,7 +45,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(Palette.text)
             setHintTextColor(Palette.muted)
-            setBackgroundColor(Palette.editor)
+            setBackgroundColor(Palette.background)
             setPadding(context.dp(8), context.dp(14), context.dp(16), context.dp(18))
             gravity = Gravity.TOP or Gravity.START
             setHorizontallyScrolling(true)
@@ -51,6 +54,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
             contentDescription = "NopenScript kodu"
             textDirection = View.TEXT_DIRECTION_LTR
+            if (Build.VERSION.SDK_INT >= 29) setTextCursorDrawable(R.drawable.ic_editor_cursor)
 
             setOnScrollChangeListener { _, _, _, _, _ -> gutter.invalidate() }
             addTextChangedListener(object : TextWatcher {
@@ -91,13 +95,13 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
         highlightNow()
     }
 
-    fun insert(text: String) {
+    fun insert(text: String, cursorOffset: Int = text.length) {
         if (!writable) return
         textField.requestFocus()
         val start = min(cursor, textField.selectionEnd.coerceAtLeast(0))
         val end = maxOf(cursor, textField.selectionEnd.coerceAtLeast(0))
         textField.text.replace(start, end, text)
-        textField.setSelection(start + text.length)
+        textField.setSelection(start + cursorOffset)
     }
 
     fun jumpToLine(number: Int) {
@@ -128,12 +132,12 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
         text.getSpans(0, text.length, SyntaxColor::class.java).forEach(text::removeSpan)
         for (token in NopenSyntax.tokenize(text)) {
             val color = when (token.kind) {
-                NopenSyntax.Kind.KEYWORD -> Palette.lilac
-                NopenSyntax.Kind.BOOLEAN -> Palette.orange
-                NopenSyntax.Kind.TYPE -> Palette.blue
-                NopenSyntax.Kind.COMMENT -> Palette.number
-                NopenSyntax.Kind.STRING -> Palette.mint
-                NopenSyntax.Kind.SUFFIX -> Palette.pink
+                NopenSyntax.Kind.KEYWORD -> Palette.errorText
+                NopenSyntax.Kind.BOOLEAN -> Palette.syntaxBoolean
+                NopenSyntax.Kind.TYPE -> Palette.syntaxType
+                NopenSyntax.Kind.COMMENT -> Palette.muted
+                NopenSyntax.Kind.STRING -> Palette.syntaxString
+                NopenSyntax.Kind.SUFFIX -> Palette.syntaxSuffix
             }
             text.setSpan(SyntaxColor(color), token.start, token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -141,12 +145,51 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
 
     private class SyntaxColor(color: Int) : ForegroundColorSpan(color)
 
+    private class IndentedEditText(context: Context) : EditText(context) {
+        private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Palette.border
+            strokeWidth = context.dp(1).toFloat()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val codeLayout = layout
+            val source = text
+            if (codeLayout != null && source != null) {
+                val first = codeLayout.getLineForVertical(scrollY - totalPaddingTop)
+                val last = codeLayout.getLineForVertical(scrollY + height - totalPaddingTop)
+                val origin = compoundPaddingLeft.toFloat()
+                canvas.withClip(scrollX + compoundPaddingLeft, scrollY + totalPaddingTop,
+                    scrollX + width - compoundPaddingRight, scrollY + height - totalPaddingBottom) {
+                    for (line in first..last) {
+                        val start = codeLayout.getLineStart(line)
+                        val end = codeLayout.getLineEnd(line).coerceAtMost(source.length)
+                        val top = (totalPaddingTop + codeLayout.getLineTop(line)).toFloat()
+                        val bottom = (totalPaddingTop + codeLayout.getLineBottom(line)).toFloat()
+                        var spaces = 0
+                        for (index in start until end) {
+                            when (source[index]) {
+                                ' ' -> if (++spaces % 4 != 0) continue
+                                '\t' -> spaces = 0
+                                else -> break
+                            }
+                            // Draw at the start of the indentation step, including tabs of platform width.
+                            val guideIndex = if (source[index] == '\t') index else index - 3
+                            val x = origin + codeLayout.getPrimaryHorizontal(guideIndex)
+                            canvas.drawLine(x, top, x, bottom, guidePaint)
+                        }
+                    }
+                }
+            }
+            super.onDraw(canvas)
+        }
+    }
+
     private class LineNumbers(context: Context, private val textField: EditText) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = textField.textSize
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.RIGHT
-            color = Palette.number
+            color = Palette.muted
         }
 
         init {
@@ -166,7 +209,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String) -> Unit
             }
             paint.color = Palette.border
             canvas.drawLine(width - 1f, 0f, width - 1f, height.toFloat(), paint)
-            paint.color = Palette.number
+            paint.color = Palette.muted
         }
     }
 }

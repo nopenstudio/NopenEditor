@@ -1,6 +1,20 @@
 <resources>
     <string name="app_name">Nopen Editor</string>
+    <string name="app_version">Sürüm %1$s</string>
     <string name="runtime_starting">Başlatılıyor</string>
-    <string name="runtime_fps_idle">FPS —</string>
-    <string name="runtime_fps">FPS %1$d</string>
+    <string name="runtime_stopped">Durduruldu</string>
+    <string name="console_input">&gt; Girdi yaz…</string>
+    <string name="console_source_line">Satır %1$d: %2$s</string>
+    <string name="console_unread_error">Konsol, yeni hata</string>
+    <string name="project_virtual_controls">Oyunda sanal D-pad ve A/B</string>
+    <string name="viewport_fps_target">60 FPS | Nopen Engine</string>
+    <string name="viewport_fps_target_description">Nopen Engine, hedef 60 FPS</string>
+    <string name="viewport_dimensions">%1$d × %2$d</string>
+    <string name="viewport_status">Viewport %1$s • FPS %2$s • Mem %3$d MB • Nopen Engine Runtime</string>
+    <string name="viewport_play_symbol">▶</string>
+    <string name="viewport_pause_symbol">Ⅱ</string>
+    <string name="viewport_resume">Görüntüye devam et</string>
+    <string name="viewport_pause">Görüntüyü duraklat</string>
+    <string name="viewport_wireframe_on">Tel kafesi aç</string>
+    <string name="viewport_wireframe_off">Tel kafesi kapat</string>
 </resources>

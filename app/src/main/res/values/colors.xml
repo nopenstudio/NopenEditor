@@ -1,0 +1,5 @@
+<resources>
+    <color name="nopen_background">#0B0B0D</color>
+    <color name="nopen_panel">#15151A</color>
+    <color name="nopen_accent">#E51926</color>
+</resources>

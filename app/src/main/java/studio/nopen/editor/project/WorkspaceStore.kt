@@ -14,6 +14,8 @@ internal class Workspace(val id: String, val root: WorkspaceNode) {
     val tabs = linkedMapOf<String, OpenFile>()
     var activeFile: String? = null
     var selectedDirectory = ""
+    var lastEditedAt = 0L
+    var showGameControls = false
     val expandedDirectories = mutableSetOf("", "src")
 
     fun resolve(path: String): WorkspaceNode? {
@@ -32,6 +34,10 @@ internal class Workspace(val id: String, val root: WorkspaceNode) {
     }
 
     fun manifest(): ProjectManifest? = root.child(ProjectManifest.FILE_NAME)?.let { ProjectManifest.parse(it.readText()) }
+
+    fun markEdited() {
+        lastEditedAt = System.currentTimeMillis()
+    }
 }
 
 internal class OpenFile(val path: String, val node: WorkspaceNode, var text: String) {
@@ -70,7 +76,7 @@ internal class WorkspaceStore(private val context: Context) {
             folder.deleteRecursively()
             throw failure
         }
-        return Workspace("local:$name", root)
+        return Workspace("local:$name", root).apply { markEdited() }
     }
 
     fun openTree(uri: Uri): Workspace {
@@ -104,6 +110,8 @@ internal class WorkspaceStore(private val context: Context) {
                 }
             } ?: return@mapNotNull null
             Workspace(id, root).apply {
+                lastEditedAt = entry.optLong("lastEditedAt")
+                showGameControls = entry.optBoolean("showGameControls")
                 val files = entry.getJSONArray("tabs")
                 for (tab in 0 until files.length()) {
                     val saved = files.getJSONObject(tab)
@@ -125,7 +133,12 @@ internal class WorkspaceStore(private val context: Context) {
                 files.put(JSONObject().put("path", file.path).put("selection", file.selection))
             }
             state.put(
-                JSONObject().put("id", workspace.id).put("file", workspace.activeFile.orEmpty()).put("tabs", files)
+                JSONObject()
+                    .put("id", workspace.id)
+                    .put("file", workspace.activeFile.orEmpty())
+                    .put("tabs", files)
+                    .put("lastEditedAt", workspace.lastEditedAt)
+                    .put("showGameControls", workspace.showGameControls)
             )
         }
         settings.edit {

@@ -14,21 +14,25 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 internal object Palette {
-    val background = 0xFF10171C.toInt()
-    val editor = 0xFF0C1318.toInt()
-    val panel = 0xFF141D23.toInt()
-    val raised = 0xFF202D35.toInt()
-    val border = 0xFF293842.toInt()
-    val text = 0xFFE0EBEF.toInt()
-    val muted = 0xFFA3B4BE.toInt()
-    val number = 0xFF718590.toInt()
-    val mint = 0xFF96F2CE.toInt()
-    val darkMint = 0xFF133A33.toInt()
-    val coral = 0xFFFFA39E.toInt()
-    val blue = 0xFF9BC6FF.toInt()
-    val orange = 0xFFFFCA91.toInt()
-    val pink = 0xFFF5AFE3.toInt()
-    val lilac = 0xFFCDC0FF.toInt()
+    val background = 0xFF0B0B0D.toInt()
+    val panel = 0xFF15151A.toInt()
+    val raised = 0xFF1C1C23.toInt()
+    val border = 0xFF26262E.toInt()
+    val text = 0xFFF2F2F5.toInt()
+    val muted = 0xFF8E8E98.toInt()
+    val accent = 0xFFE51926.toInt()
+    val success = 0xFF2FD17A.toInt()
+    val errorSurface = 0xFF2A0E12.toInt()
+    val errorBorder = 0xFFA61B26.toInt()
+    val errorText = 0xFFFF858C.toInt()
+    val syntaxString = 0xFF8CCED4.toInt()
+    val syntaxType = 0xFF90B7E0.toInt()
+    val syntaxBoolean = 0xFFEAC38A.toInt()
+    val syntaxSuffix = 0xFFC6A4E0.toInt()
+}
+
+internal fun Context.indicator(selected: Boolean) = View(this).apply {
+    setBackgroundColor(if (selected) Palette.accent else Color.TRANSPARENT)
 }
 
 internal fun Context.dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
@@ -52,6 +56,8 @@ internal fun Context.action(
     background: Int = Color.TRANSPARENT,
     size: Float = 13f,
     horizontalPadding: Int = 12,
+    radius: Int = 8,
+    outline: Int? = null,
     onClick: () -> Unit,
 ) = ActionTextView(this).apply {
     text = label
@@ -62,14 +68,16 @@ internal fun Context.action(
     setPadding(dp(horizontalPadding), 0, dp(horizontalPadding), 0)
     setSingleLine()
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    this.background = RippleDrawable(
-        ColorStateList.valueOf(0x2996F2CE),
-        rounded(background, 7),
-        rounded(Color.WHITE, 7),
-    )
+    this.background = ripple(background, radius, outline)
     isFocusable = true
     setOnClickListener { onClick() }
 }
+
+internal fun Context.ripple(color: Int, radius: Int, outline: Int? = null) = RippleDrawable(
+    ColorStateList.valueOf(0x29F2F2F5),
+    rounded(color, radius, outline),
+    rounded(Color.WHITE, radius),
+)
 
 internal fun Context.rounded(color: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
     setColor(color)
