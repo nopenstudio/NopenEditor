@@ -3,6 +3,14 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.21"
 }
 
+val runtimeRevision = file("src/main/cpp/upstream/.nopen-revision")
+val withRuntime = runtimeRevision.isFile
+if (withRuntime) {
+    check(runtimeRevision.readText().trim() == "e6debc04ef219151ae88dc354b854883bf48b2a9") {
+        "Unexpected Nopen Runtime. Re-sync the v1.0.0 sources."
+    }
+}
+
 android {
     namespace = "studio.nopen.editor"
     compileSdk = 35
@@ -11,8 +19,23 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
+        if (withRuntime) {
+            ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
+            externalNativeBuild.cmake {
+                targets += setOf("nopen_jni", "nopen_runtime")
+                arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
+        }
+    }
+
+    if (withRuntime) {
+        ndkVersion = "27.2.12479018"
+        externalNativeBuild.cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     compileOptions {
@@ -22,7 +45,12 @@ android {
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2") }
+        all { test ->
+            test.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            val runtimePath = providers.environmentVariable("NOPEN_HOST_RUNTIME").orNull
+            if (runtimePath == null) test.filter.excludeTestsMatching("*.NativeHostRuntimeTest")
+            else test.systemProperty("java.library.path", runtimePath)
+        }
     }
 
     lint {

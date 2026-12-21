@@ -6,11 +6,15 @@ data class ProjectManifest(
     val name: String,
     val entry: String = "src/main.ns",
     val version: String = "0.1.0",
+    val table: String? = "nopen.nst",
 ) {
     init {
         require(name.isNotBlank()) { "Proje adı boş olamaz." }
         require(entry.endsWith(".ns") && entry.split('/').all(::isWorkspaceName)) {
             "Giriş dosyası projeye göre bir .ns yolu olmalı."
+        }
+        require(table == null || table.endsWith(".nst") && table.split('/').all(::isWorkspaceName)) {
+            "Tablo dosyası projeye göre bir .nst yolu olmalı."
         }
         require(version.isNotBlank()) { "Proje sürümü boş olamaz." }
     }
@@ -20,6 +24,7 @@ data class ProjectManifest(
         .put("name", name)
         .put("version", version)
         .put("entry", entry)
+        .apply { if (table != null) put("table", table) }
         .toString(2) + "\n"
 
     companion object {
@@ -27,7 +32,8 @@ data class ProjectManifest(
 
         fun parse(text: String): ProjectManifest {
             val json = JSONObject(text)
-            return ProjectManifest(json.getString("name"), json.getString("entry"), json.getString("version"))
+            return ProjectManifest(json.getString("name"), json.getString("entry"), json.getString("version"),
+                if (json.has("table") && !json.isNull("table")) json.getString("table") else null)
         }
     }
 }

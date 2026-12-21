@@ -140,6 +140,22 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         textField.postDelayed(highlight, 75L)
     }
 
+    private var aliases = emptySet<String>()
+
+    fun setAliases(aliases: Set<String>) {
+        if (this.aliases != aliases) {
+            this.aliases = aliases
+            scheduleHighlight()
+        }
+    }
+
+    fun insertKeyword(word: String) {
+        if (!writable) return
+        val start = minOf(cursor, textField.selectionEnd.coerceAtLeast(0))
+        val end = maxOf(cursor, textField.selectionEnd.coerceAtLeast(0))
+        insert(keywordInsertion(textField.text, start, end, word))
+    }
+
     fun insert(text: String, cursorOffset: Int = text.length) {
         if (!writable) return
         textField.requestFocus()
@@ -182,7 +198,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         val from = layout.getLineStart(first).coerceIn(0, text.length)
         val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
         if (until <= from) return
-        for (token in NopenSyntax.tokenize(text.subSequence(from, until))) {
+        for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases)) {
             val color = when (token.kind) {
                 NopenSyntax.Kind.KEYWORD -> Palette.errorText
                 NopenSyntax.Kind.BOOLEAN -> Palette.syntaxBoolean

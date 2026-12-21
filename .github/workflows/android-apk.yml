@@ -18,9 +18,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
-      - run: ./gradlew testDebugUnitTest lintDebug
-      - run: ./gradlew assembleDebug
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Sync pinned Nopen Runtime
+        run: ./scripts/sync-runtime.sh
+        env:
+          NOPEN_RUNTIME_TOKEN: ${{ secrets.NOPEN_RUNTIME_TOKEN }}
+      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug.apk

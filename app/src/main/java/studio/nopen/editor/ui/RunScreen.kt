@@ -140,6 +140,7 @@ internal class RunScreen(
     fun start(request: NopenRuntimeBridge.Request, showController: Boolean, keepGame: Boolean = false) {
         stop()
         lastRequest = request
+        restartButton.isEnabled = true
         lastController = showController
         selectGame(keepGame)
         fps = null
@@ -187,6 +188,17 @@ internal class RunScreen(
         stopButton.alpha = 1f
     }
 
+    fun showBuildError(path: String, line: Int, message: String) {
+        stop()
+        lastRequest = null
+        restartButton.isEnabled = false
+        selectGame(false)
+        source.setText(path)
+        buffer.clear()
+        append(ConsoleLine(message, ConsoleLine.Kind.ERROR, line, path))
+        updatePhase(Phase.VALIDATION_ERROR)
+    }
+
     fun stop() {
         generation++
         game.attach(null)
@@ -213,7 +225,11 @@ internal class RunScreen(
         game.setStatus(status, fps)
         if (next == Phase.COMPLETED) append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
         if (next == Phase.COMPLETED || next == Phase.VALIDATION_ERROR ||
-            next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) setInputEnabled(false)
+            next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) {
+            setInputEnabled(false)
+            stopButton.isEnabled = false
+            stopButton.alpha = .35f
+        }
     }
 
     private fun phaseLabel(phase: Phase): Int = when (phase) {

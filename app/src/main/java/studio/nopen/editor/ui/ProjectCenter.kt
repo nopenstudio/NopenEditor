@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.text.TextUtils
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -22,6 +21,8 @@ internal class ProjectCenter(
     onNewProject: () -> Unit,
     onOpenFolder: () -> Unit,
     onSettings: () -> Unit,
+    onImport: () -> Unit,
+    private val onProjectMenu: (Workspace) -> Unit,
     private val onOpenProject: (Workspace) -> Unit,
 ) : LinearLayout(context) {
     private val projects = context.column()
@@ -71,6 +72,8 @@ internal class ProjectCenter(
                     outline = Palette.border, onClick = onOpenFolder), LayoutParams(MATCH_PARENT, context.dp(54)).apply {
                     topMargin = context.dp(12)
                 })
+                addView(context.action("ZIP'ten Proje İçe Aktar", outline = Palette.border, onClick = onImport),
+                    LayoutParams(MATCH_PARENT, context.dp(48)).apply { topMargin = context.dp(10) })
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD
                     ViewCompat.setAccessibilityHeading(this, true)
@@ -122,7 +125,7 @@ internal class ProjectCenter(
             ellipsize = TextUtils.TruncateAt.END
         }
         val whenEdited = if (project.edited > 0) {
-            DateUtils.getRelativeTimeSpanString(project.edited, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            turkishRelativeTime(project.edited, System.currentTimeMillis())
         } else "Son düzenleme bilinmiyor"
         val fileLabel = if (project.isProject) ProjectManifest.FILE_NAME else "Klasör"
         val description = context.label("$fileLabel • $whenEdited\n${project.access}", 12f, Palette.muted).apply {
@@ -146,6 +149,9 @@ internal class ProjectCenter(
                 }, LayoutParams(WRAP_CONTENT, context.dp(28)).apply { marginStart = context.dp(8) })
             }
         }
+        card.addView(context.action("⋮", size = 19f, horizontalPadding = 0) { onProjectMenu(project.workspace) }.apply {
+            contentDescription = "${project.name} proje menüsü"
+        }, LayoutParams(context.dp(48), context.dp(48)))
         projects.addView(card, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
     }
 
