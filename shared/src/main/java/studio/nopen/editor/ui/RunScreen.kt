@@ -20,18 +20,21 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
-import studio.nopen.editor.R
+import studio.nopen.shared.R
 import studio.nopen.editor.runtime.ConsoleBuffer
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
-internal class RunScreen(
+class RunScreen(
     context: Context,
     private val bridge: NopenRuntimeBridge,
     onBack: () -> Unit,
-    private val onJump: (String?, Int) -> Unit,
+    onJump: (String?, Int) -> Unit,
+    backLabel: String = "← Kod",
+    showGameTab: Boolean = true,
+    canJumpToSource: Boolean = true,
 ) : LinearLayout(context) {
     private val main = Handler(Looper.getMainLooper())
     private val buffer = ConsoleBuffer()
@@ -40,7 +43,7 @@ internal class RunScreen(
     private val game = GameViewport(context)
     private val consoleTab = RuntimeTab(context, "Konsol") { selectGame(false) }
     private val gameTab = RuntimeTab(context, "Oyun") { selectGame(true) }
-    private val adapter = ConsoleAdapter(context)
+    private val adapter = ConsoleAdapter(context, canJumpToSource)
     private val terminal = ListView(context).apply {
         adapter = this@RunScreen.adapter
         contentDescription = "Konsol çıktısı"
@@ -92,7 +95,7 @@ internal class RunScreen(
         setBackgroundColor(Palette.background)
         addView(context.row().apply {
             setPadding(context.dp(7), 0, context.dp(12), 0)
-            addView(context.action("← Kod", size = 16f, onClick = onBack))
+            addView(context.action(backLabel, size = 16f, onClick = onBack))
             source.gravity = Gravity.END or Gravity.CENTER_VERTICAL
             source.setSingleLine()
             source.ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -100,7 +103,7 @@ internal class RunScreen(
             addView(restartButton, LayoutParams(context.dp(48), context.dp(48)))
             addView(stopButton, LayoutParams(context.dp(48), context.dp(48)))
         }, LayoutParams(-1, context.dp(63)))
-        addView(context.row().apply {
+        if (showGameTab) addView(context.row().apply {
             setBackgroundColor(Palette.panel)
             addView(consoleTab, LayoutParams(0, -1, 1f))
             addView(gameTab, LayoutParams(0, -1, 1f))
@@ -140,6 +143,7 @@ internal class RunScreen(
     fun start(request: NopenRuntimeBridge.Request, showController: Boolean, keepGame: Boolean = false) {
         stop()
         lastRequest = request
+        restartButton.isEnabled = true
         lastController = showController
         selectGame(keepGame)
         fps = null
@@ -187,6 +191,17 @@ internal class RunScreen(
         stopButton.alpha = 1f
     }
 
+    fun showBuildError(path: String, line: Int, message: String) {
+        stop()
+        lastRequest = null
+        restartButton.isEnabled = false
+        selectGame(false)
+        source.setText(path)
+        buffer.clear()
+        append(ConsoleLine(message, ConsoleLine.Kind.ERROR, line, path))
+        updatePhase(Phase.VALIDATION_ERROR)
+    }
+
     fun stop() {
         generation++
         game.attach(null)
@@ -213,7 +228,11 @@ internal class RunScreen(
         game.setStatus(status, fps)
         if (next == Phase.COMPLETED) append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
         if (next == Phase.COMPLETED || next == Phase.VALIDATION_ERROR ||
-            next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) setInputEnabled(false)
+            next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) {
+            setInputEnabled(false)
+            stopButton.isEnabled = false
+            stopButton.alpha = .35f
+        }
     }
 
     private fun phaseLabel(phase: Phase): Int = when (phase) {
@@ -309,7 +328,7 @@ internal class RunScreen(
         }
     }
 
-    private class ConsoleAdapter(private val context: Context) : BaseAdapter() {
+    private class ConsoleAdapter(private val context: Context, private val canJump: Boolean) : BaseAdapter() {
         private var rows = emptyList<ConsoleLine>()
 
         fun replace(rows: List<ConsoleLine>) {
@@ -321,7 +340,7 @@ internal class RunScreen(
         override fun getItem(position: Int) = rows[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun areAllItemsEnabled() = false
-        override fun isEnabled(position: Int) = getItem(position).sourceLine != null
+        override fun isEnabled(position: Int) = canJump && getItem(position).sourceLine != null
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val cell = (convertView as? FrameLayout) ?: FrameLayout(context).apply {

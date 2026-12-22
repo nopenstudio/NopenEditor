@@ -8,7 +8,7 @@ import android.view.SurfaceView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.view.isVisible
-import studio.nopen.editor.R
+import studio.nopen.shared.R
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Control
 

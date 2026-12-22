@@ -1,33 +1,8 @@
 <resources>
     <string name="app_name">Nopen Editor</string>
     <string name="app_version">Sürüm %1$s</string>
-    <string name="runtime_starting">Başlatılıyor</string>
-    <string name="runtime_stopped">Durduruldu</string>
-    <string name="console_input">&gt; Girdi yaz…</string>
-    <string name="console_source_line">Satır %1$d: %2$s</string>
-    <string name="console_unread_error">Konsol, yeni hata</string>
     <string name="project_virtual_controls">Oyunda sanal D-pad ve A/B</string>
-    <string name="viewport_engine">Nopen Engine bağlı</string>
-    <string name="viewport_preview">Görsel önizleme • Motor bağlı değil</string>
-    <string name="viewport_dimensions">%1$d × %2$d</string>
-    <string name="viewport_status">Viewport %1$s • FPS %2$s • Mem %3$d MB</string>
-    <string name="viewport_play_symbol">▶</string>
-    <string name="viewport_pause_symbol">Ⅱ</string>
-    <string name="viewport_resume">Görüntüye devam et</string>
-    <string name="viewport_pause">Görüntüyü duraklat</string>
-    <string name="viewport_wireframe_on">Tel kafesi aç</string>
-    <string name="viewport_wireframe_off">Tel kafesi kapat</string>
     <string name="save_source">Kaydet</string>
     <string name="save_copy">Kopya kaydet</string>
-    <string name="console_file_source_line">%1$s · Satır %2$d: %3$s</string>
-    <string name="runtime_draft_path">%1$s • Taslak</string>
-    <string name="runtime_backend_status">%1$s • %2$s</string>
-    <string name="runtime_checking">Kaynak denetleniyor</string>
-    <string name="runtime_compiling">Derleniyor</string>
-    <string name="runtime_running">Çalışıyor</string>
-    <string name="runtime_waiting">Girdi bekleniyor</string>
-    <string name="runtime_paused">Oturum duraklatıldı</string>
-    <string name="runtime_completed">Tamamlandı</string>
-    <string name="runtime_validation_error">Kaynak denetimi başarısız</string>
-    <string name="runtime_execution_error">Yürütme hatası</string>
+    <string name="project_console_permission">Bu proje için Konsol API izni</string>
 </resources>

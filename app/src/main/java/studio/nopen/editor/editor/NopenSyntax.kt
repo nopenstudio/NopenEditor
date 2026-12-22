@@ -1,27 +1,31 @@
 package studio.nopen.editor.editor
 
+import studio.nopen.editor.compiler.canonicalName
+
 internal object NopenSyntax {
     enum class Kind { KEYWORD, BOOLEAN, TYPE, COMMENT, STRING, SUFFIX }
     data class Token(val start: Int, val end: Int, val kind: Kind)
 
-    private val keywords = setOf("oluştur", "fiil", "ise", "tekrarla", "tut", "değil", "ile", "bu")
+    private val keywords = setOf(
+        "oluştur", "fiil", "Fiil", "ise", "tekrarla", "tut", "değil", "ile", "bu",
+        "sil", "satıroku", "yazdır", "sayıyazdır", "yazıyaçevir", ">>",
+    )
     private val booleans = setOf("Doğru", "Yanlış")
-    private val types = setOf("Byte", "Karakter", "Yazı", "Komut", "Liste")
+    private val types = setOf("Byte", "Karakter", "Yazı", "Komut", "Liste", "Nesne")
     private val pattern = Regex(
         """(?<comment>(?:#|//)[^\r\n]*)|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*+(?:"|\\)?)|""" +
-            """(?<suffix>['’](?:daki|in|a|ı)(?!['\p{L}\p{M}\p{N}_]))|""" +
-            """(?<destroy>(?<![\p{L}\p{M}\p{N}_])yok[\t ]+et(?![\p{L}\p{M}\p{N}_]))|""" +
+            """(?<suffix>['’](?:ndaki|ndeki|daki|deki|taki|teki|ndan|nden|dan|den|tan|ten|nın|nin|nun|nün|ın|in|un|ün|ya|ye|yı|yi|yu|yü|nı|ni|nu|nü|a|e|ı|i|u|ü)(?!['\p{L}\p{M}\p{N}_]))|""" +
             """(?<type>(?<![\p{L}\p{M}\p{N}_])(?:Tam|Ondalıklı)[\t ]+Sayı(?![\p{L}\p{M}\p{N}_]))|""" +
-            """[\p{L}\p{M}\p{N}_]+"""
+            """>>|[\p{L}\p{M}\p{N}_]+"""
     )
 
-    fun tokenize(text: CharSequence): List<Token> = buildList {
+    fun tokenize(text: CharSequence, aliases: Set<String> = emptySet()): List<Token> = buildList {
         for (match in pattern.findAll(text)) {
             val kind = when {
                 match.groups["comment"] != null -> Kind.COMMENT
                 match.groups["string"] != null -> Kind.STRING
                 match.groups["suffix"] != null -> Kind.SUFFIX
-                match.groups["destroy"] != null || match.value in keywords -> Kind.KEYWORD
+                match.value in keywords || aliases.isNotEmpty() && canonicalName(match.value) in aliases -> Kind.KEYWORD
                 match.value in booleans -> Kind.BOOLEAN
                 match.groups["type"] != null || match.value in types -> Kind.TYPE
                 else -> continue

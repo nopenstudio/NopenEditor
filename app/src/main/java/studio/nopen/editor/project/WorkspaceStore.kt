@@ -32,6 +32,7 @@ internal class Workspace(
     var lastEditedAt = 0L
     var lastOpenedAt = 0L
     var showGameControls = false
+    var allowConsole = false
     val expandedDirectories = mutableSetOf("", "src")
 
     fun resolve(path: String): WorkspaceNode? {
@@ -86,7 +87,37 @@ internal class Workspace(
         draftPaths.remove(path)
     }
 
-    fun manifest(): ProjectManifest? = root.child(ProjectManifest.FILE_NAME)?.let { ProjectManifest.parse(it.readText()) }
+    fun sourceSnapshot(path: String): String {
+        val open = tabs[path]
+        if (open?.dirty == true) {
+            open.checkpoint()
+            return open.text
+        }
+        return drafts.read(id, path)?.text ?: resolve(path)?.takeUnless { it.isDirectory }?.readText()?.let(::editorText)
+            ?: throw IOException("Dosya bulunamadı: $path")
+    }
+
+    fun manifest(): ProjectManifest? = if (root.child(ProjectManifest.FILE_NAME) == null) null
+        else ProjectManifest.parse(sourceSnapshot(ProjectManifest.FILE_NAME))
+
+    fun archiveDrafts(): Map<String, String> = draftPaths.mapNotNull {
+        drafts.read(id, it)?.let { draft -> draft.path to sourceText(draft.baseline, draft.text) }
+    }.toMap()
+
+    fun pathsChanged(old: String, replacement: String?) {
+        fun changed(path: String) = path == old || path.startsWith("$old/")
+        fun moved(path: String) = if (replacement == null) null else replacement + path.removePrefix(old)
+        for (path in tabPaths.filter(::changed)) {
+            val position = tabs.remove(path)?.selection ?: positions[path] ?: Selection()
+            positions.remove(path)
+            moved(path)?.let { positions[it] = position }
+        }
+        if (activeFile?.let(::changed) == true) activeFile = activeFile?.let(::moved)
+        if (changed(selectedDirectory)) selectedDirectory = moved(selectedDirectory) ?: ""
+        val affected = expandedDirectories.filter(::changed)
+        expandedDirectories.removeAll(affected.toSet())
+        expandedDirectories.addAll(affected.mapNotNull(::moved))
+    }
 
     fun markEdited() {
         lastEditedAt = System.currentTimeMillis()
@@ -142,7 +173,7 @@ internal class WorkspaceStore(private val context: Context) {
 
     val activeId: String? get() = settings.getString("active", null)
 
-    fun createProject(name: String): Workspace {
+    fun createProject(name: String, initialSource: String? = null, initialTable: String = ""): Workspace {
         require(isWorkspaceName(name)) { "Geçerli bir proje adı girin." }
         val manifest = ProjectManifest(name)
         if (!projects.isDirectory && !projects.mkdirs()) throw IOException("Çalışma alanı açılamadı.")
@@ -152,9 +183,10 @@ internal class WorkspaceStore(private val context: Context) {
         try {
             val root = LocalNode(staging, projects)
             root.createFile(ProjectManifest.FILE_NAME).writeText(manifest.toJson(), "")
+            root.createFile("nopen.nst").writeText(initialTable, "")
             val src = root.createDirectory("src")
             src.createFile("main.ns").writeText(
-                "// ${manifest.name}\n\"Merhaba, Nopen!\"yı tut.\n// Girdi denemesi için: satir_oku.", "",
+                initialSource ?: "// ${manifest.name}\n\"Merhaba, Nopen!\" tut.\n// Girdi denemesi için: satıroku.", "",
             )
             listOf("libs", "assets", "build").forEach { root.createDirectory(it) }
             Files.move(staging.toPath(), File(projects, name).toPath())
@@ -165,6 +197,33 @@ internal class WorkspaceStore(private val context: Context) {
         return Workspace("local:$name", drafts, name).apply {
             availableRoot = parent.child(name)
             markEdited()
+        }
+    }
+
+    fun importZip(uri: Uri): Workspace {
+        if (!projects.isDirectory && !projects.mkdirs()) throw IOException("Çalışma alanı açılamadı.")
+        val parent = LocalNode(projects)
+        // Verify the app-owned directory before allocating a staging child.
+        if (!parent.isDirectory) throw IOException("Çalışma alanı dizini geçersiz.")
+        val staging = Files.createTempDirectory(projects.toPath(), ".nopen-import-").toFile()
+        try {
+            val source = context.contentResolver.openInputStream(uri) ?: throw IOException("ZIP açılamadı.")
+            val extracted = source.use { ProjectArchive.extract(it, staging) }
+            val manifest = ProjectManifest.parse(LocalNode(extracted).child(ProjectManifest.FILE_NAME)!!.readText())
+            val base = manifest.name.takeIf(::isWorkspaceName) ?: "İçe aktarılan proje"
+            var name = base
+            var suffix = 2
+            while (parent.child(name) != null) {
+                val tail = " (${suffix++})"
+                name = base.take(48) + tail
+            }
+            Files.move(extracted.toPath(), File(projects, name).toPath())
+            return Workspace("local:$name", drafts, manifest.name).apply {
+                availableRoot = parent.child(name)
+                markEdited()
+            }
+        } finally {
+            staging.deleteRecursively()
         }
     }
 
@@ -221,6 +280,7 @@ internal class WorkspaceStore(private val context: Context) {
             workspace.lastEditedAt = entry.optLong("lastEditedAt")
             workspace.lastOpenedAt = entry.optLong("lastOpenedAt")
             workspace.showGameControls = entry.optBoolean("showGameControls")
+            workspace.allowConsole = entry.optBoolean("allowConsole")
             val files = entry.optJSONArray("tabs") ?: JSONArray()
             for (tab in 0 until files.length()) {
                 val saved = files.optJSONObject(tab) ?: continue
@@ -267,7 +327,8 @@ internal class WorkspaceStore(private val context: Context) {
             state.put(
                 JSONObject().put("id", workspace.id).put("name", workspace.displayName)
                     .put("file", workspace.activeFile.orEmpty()).put("tabs", files)
-                    .put("lastEditedAt", workspace.lastEditedAt).put("lastOpenedAt", workspace.lastOpenedAt).put("showGameControls", workspace.showGameControls),
+                    .put("lastEditedAt", workspace.lastEditedAt).put("lastOpenedAt", workspace.lastOpenedAt).put("showGameControls", workspace.showGameControls)
+                    .put("allowConsole", workspace.allowConsole),
             )
         }
         if (!settings.edit().putString("active", active?.id).putString("state", state.toString()).commit()) {

@@ -7,11 +7,11 @@ import studio.nopen.editor.editor.NopenSyntax.Kind
 
 class NopenSyntaxTest {
     @Test fun highlightsKeywordsBooleansTypesAndApostropheSuffixes() {
-        val source = "oluştur fiil ise tekrarla tut yok et yok\tet Doğru Yanlış Tam Sayı Ondalıklı Sayı Byte Karakter Yazı Komut Liste A'daki B'a C'ı D'in"
+        val source = "oluştur fiil Fiil ile >> ise tekrarla tut sil satıroku sayıyazdır yazıyaçevir Doğru Yanlış Tam Sayı Ondalıklı Sayı Byte Karakter Yazı Komut Liste Nesne A'daki B'a C'ı D'in"
         val expected = listOf(
-            Kind.KEYWORD to listOf("oluştur", "fiil", "ise", "tekrarla", "tut", "yok et", "yok\tet"),
+            Kind.KEYWORD to listOf("oluştur", "fiil", "Fiil", "ile", ">>", "ise", "tekrarla", "tut", "sil", "satıroku", "sayıyazdır", "yazıyaçevir"),
             Kind.BOOLEAN to listOf("Doğru", "Yanlış"),
-            Kind.TYPE to listOf("Tam Sayı", "Ondalıklı Sayı", "Byte", "Karakter", "Yazı", "Komut", "Liste"),
+            Kind.TYPE to listOf("Tam Sayı", "Ondalıklı Sayı", "Byte", "Karakter", "Yazı", "Komut", "Liste", "Nesne"),
             Kind.SUFFIX to listOf("'daki", "'a", "'ı", "'in"),
         ).flatMap { (kind, words) -> words.map { kind to it } }
         assertEquals(expected, tokens(source))

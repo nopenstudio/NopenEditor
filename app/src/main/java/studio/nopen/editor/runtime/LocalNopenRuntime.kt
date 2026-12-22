@@ -163,12 +163,12 @@ internal class LocalNopenRuntime : NopenRuntimeBridge {
                 val print = printInstruction.matchEntire(text)
                 when {
                     print != null -> prepared.add(Instruction.Emit(unescape(print.groupValues[1])))
-                    text.removeSuffix(".").removeSuffix("()") == "satir_oku" -> prepared.add(Instruction.ReadInput)
+                    text.removeSuffix(".").removeSuffix("()") in setOf("satıroku", "satir_oku") -> prepared.add(Instruction.ReadInput)
                     else -> {
                         val message = if (text.startsWith('"') && text.endsWith("tut.")) {
                             "Metin ifadesi veya kaçış dizisi geçersiz."
                         } else {
-                            "Bu ifade yerel alt kümede desteklenmiyor. Desteklenenler: metin tut. ve satir_oku."
+                            "Bu ifade yerel alt kümede desteklenmiyor. Desteklenenler: metin tut. ve satıroku."
                         }
                         emit { onOutput(ConsoleLine(message, ConsoleLine.Kind.ERROR, index + 1, request.relativePath)) }
                         finish(Phase.VALIDATION_ERROR)

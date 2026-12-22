@@ -6,6 +6,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
@@ -18,8 +19,14 @@ internal interface WorkspaceNode {
     fun children(): List<WorkspaceNode>
     fun createDirectory(name: String): WorkspaceNode
     fun createFile(name: String): WorkspaceNode
-    fun readText(): String
-    fun writeText(text: String, expected: String)
+    val canRename: Boolean
+    val canDelete: Boolean
+    fun rename(name: String): WorkspaceNode
+    fun delete()
+    fun openRead(): InputStream
+    fun readText(): String = openRead().use { it.readSource() }
+    fun writeText(text: String, expected: String) = writeBinary(encodeSource(text), encodeSource(expected))
+    fun writeBinary(bytes: ByteArray, expected: ByteArray)
 }
 
 internal class LocalNode(private val file: File, private val root: File = file) : WorkspaceNode {
@@ -27,6 +34,25 @@ internal class LocalNode(private val file: File, private val root: File = file) 
     override val isDirectory get() = Files.isDirectory(checked(file).toPath(), NOFOLLOW_LINKS)
     override val writable get() = checked(file).canWrite()
     override val lastModified get() = checked(file).lastModified()
+    override val canRename get() = file != root && file.parentFile?.canWrite() == true
+    override val canDelete get() = canRename
+
+    override fun rename(name: String): WorkspaceNode {
+        require(isWorkspaceName(name)) { "Geçersiz dosya veya klasör adı." }
+        if (!canRename) throw IOException("Öğe yeniden adlandırılamıyor.")
+        val target = checked(File(file.parentFile, name))
+        synchronized(writeLock) { Files.move(checked(file).toPath(), target.toPath()) }
+        return LocalNode(target, root)
+    }
+
+    override fun delete() {
+        if (!canDelete) throw IOException("Öğe silinemiyor.")
+        synchronized(writeLock) {
+            Files.walk(checked(file).toPath()).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach(Files::delete)
+            }
+        }
+    }
 
     override fun child(name: String): LocalNode? {
         val target = namedChild(name)
@@ -49,15 +75,15 @@ internal class LocalNode(private val file: File, private val root: File = file) 
         return LocalNode(target, root)
     }
 
-    override fun readText(): String =
-        Files.newInputStream(checked(file).toPath(), NOFOLLOW_LINKS).use { it.readSource() }
+    override fun openRead(): InputStream = Files.newInputStream(checked(file).toPath(), NOFOLLOW_LINKS)
 
-    override fun writeText(text: String, expected: String) {
+    override fun writeBinary(bytes: ByteArray, expected: ByteArray) {
         synchronized(writeLock) {
             val target = checked(file)
             if (!Files.isRegularFile(target.toPath(), NOFOLLOW_LINKS)) throw SourceConflict()
-            atomicWrite(target, encodeSource(text)) {
-                if (readText() != expected) throw SourceConflict()
+            atomicWrite(target, bytes) {
+                val same = openRead().use { stream -> stream.sameBytes(expected) }
+                if (!same) throw SourceConflict()
             }
         }
     }
@@ -102,6 +128,21 @@ internal class DocumentNode private constructor(
             return writeGranted && flags and requiredFlag != 0
         }
 
+    override val canRename get() = writeGranted && flags and Document.FLAG_SUPPORTS_RENAME != 0
+    override val canDelete get() = writeGranted && flags and Document.FLAG_SUPPORTS_DELETE != 0
+
+    override fun rename(name: String): WorkspaceNode {
+        require(isWorkspaceName(name)) { "Geçersiz dosya veya klasör adı." }
+        if (!canRename) throw IOException("Sağlayıcı yeniden adlandırmayı desteklemiyor.")
+        val result = DocumentsContract.renameDocument(resolver, uri, name) ?: throw IOException("Ad değiştirilemedi.")
+        val documentUri = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getDocumentId(result))
+        return query(resolver, documentUri, writeGranted).single()
+    }
+
+    override fun delete() {
+        if (!canDelete || !DocumentsContract.deleteDocument(resolver, uri)) throw IOException("Öğe silinemedi.")
+    }
+
     override fun child(name: String): WorkspaceNode? {
         require(isWorkspaceName(name)) { "Geçersiz dosya veya klasör adı." }
         val matches = children().filter { it.name == name }
@@ -133,15 +174,16 @@ internal class DocumentNode private constructor(
             node.lastModified, createdHere = true)
     }
 
-    override fun readText(): String = readDocument(resolver, uri)
+    override fun openRead(): InputStream =
+        resolver.openInputStream(uri) ?: throw IOException("Dosya okunamadı.")
 
     fun isSameDocument(other: Uri): Boolean = other.authority == uri.authority &&
         runCatching { DocumentsContract.getDocumentId(other) == DocumentsContract.getDocumentId(uri) }.getOrDefault(false)
 
-    override fun writeText(text: String, expected: String) {
+    override fun writeBinary(bytes: ByteArray, expected: ByteArray) {
         // SAF has no portable atomic replace. Only populate a file just created by this operation.
         if (!createdHere || expected.isNotEmpty()) throw IOException("Bu sağlayıcıda mevcut dosya üzerine yazılamaz.")
-        writeNewDocument(resolver, uri, text)
+        writeNewBytes(resolver, uri, bytes)
     }
 
     companion object {
@@ -173,13 +215,31 @@ internal class DocumentNode private constructor(
     }
 }
 
-private fun readDocument(resolver: ContentResolver, uri: Uri): String =
-    resolver.openInputStream(uri)?.use { it.readSource() } ?: throw IOException("Dosya okunamadı.")
+internal fun writeNewDocument(resolver: ContentResolver, uri: Uri, text: String) =
+    writeNewBytes(resolver, uri, encodeSource(text))
 
-internal fun writeNewDocument(resolver: ContentResolver, uri: Uri, text: String) {
-    val bytes = encodeSource(text)
-    if (readDocument(resolver, uri).isNotEmpty()) throw IOException("Hedef boş değil. Üzerine yazılmadı.")
+private fun writeNewBytes(resolver: ContentResolver, uri: Uri, bytes: ByteArray) {
+    requireEmptyTarget(resolver, uri)
     val output = resolver.openOutputStream(uri, "w") ?: throw IOException("Kopya yazılamadı.")
     output.use { it.write(bytes) }
-    if (readDocument(resolver, uri) != text) throw IOException("Sağlayıcı kopyayı doğrulayamadı. Taslak korundu.")
+    if (resolver.openInputStream(uri)?.use { it.sameBytes(bytes) } != true) {
+        throw IOException("Sağlayıcı kopyayı doğrulayamadı. Özgün içerik korundu.")
+    }
+}
+
+internal fun requireEmptyTarget(resolver: ContentResolver, uri: Uri) {
+    val empty = resolver.openInputStream(uri)?.use { it.read() == -1 } ?: throw IOException("Hedef okunamadı.")
+    if (!empty) throw IOException("Hedef boş değil. Üzerine yazılmadı.")
+}
+
+private fun InputStream.sameBytes(expected: ByteArray): Boolean {
+    val chunk = ByteArray(8192)
+    var offset = 0
+    while (true) {
+        val length = read(chunk)
+        if (length < 0) return offset == expected.size
+        if (length > expected.size - offset) return false
+        for (i in 0 until length) if (chunk[i] != expected[offset + i]) return false
+        offset += length
+    }
 }
