@@ -2,7 +2,11 @@ package studio.nopen.editor
 
 import org.junit.Assert.*
 import org.junit.Test
+import studio.nopen.editor.compiler.CanonicalCompilerCalls
 import studio.nopen.editor.compiler.MobileCompiler
+import studio.nopen.editor.compiler.lessons
+import java.io.File
+import java.nio.file.Files
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NativeCalls
 import studio.nopen.editor.runtime.NativeCallbacks
@@ -49,6 +53,82 @@ class NativeHostRuntimeTest {
             assertTrue(lines.toString(), lines.any { it.contains("17") })
             assertTrue(lines.toString(), lines.any { it.contains("30") })
             assertTrue(lines.toString(), lines.any { it.contains("Çığ") && !it.startsWith("›") })
+        }
+    }
+
+    @Test fun canonicalCompilerRunsAllLessonsAndLinksSourceLibraries() {
+        assertTrue(CanonicalCompilerCalls.available)
+        for (lesson in lessons) {
+            val (app, libraries) = compileCanonical(lesson.source, lesson.table)
+            val events = Events()
+            NativeNopenRuntime().start(NopenRuntimeBridge.Request("lesson", "main.ns", "",
+                bytecode = app, libraries = libraries), events).use { session ->
+                lesson.input?.let {
+                    assertEquals(lesson.title, true, events.waiting.poll(3, TimeUnit.SECONDS))
+                    session.submitInput(it)
+                }
+                assertEquals("${lesson.title}: ${events.lines}", Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
+                assertTrue("${lesson.title}: ${events.lines}", events.lines.any {
+                    it.text.trim() == lesson.expected && it.kind == ConsoleLine.Kind.OUTPUT
+                })
+            }
+        }
+        val (app, libraries) = compileCanonical("İki Kat(4) tut.", "",
+            "oluştur |İki Kat|: Tam Sayı n { (n * 2) tut. }")
+        assertEquals(1, libraries.size)
+        val events = Events()
+        NativeNopenRuntime().start(NopenRuntimeBridge.Request("library", "main.ns", "",
+            bytecode = app, libraries = libraries), events).use {
+            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
+            assertTrue(events.lines.any { line -> line.text.trim() == "8" })
+        }
+    }
+
+    @Test fun canonicalCompilerHandlesUnicodeNormalizationAndTableDiagnostics() {
+        compileCanonical("Puan: 3. I\u0307sim: Puan. İsim tut.", "")
+        val failure = assertThrows(IllegalStateException::class.java) {
+            compileCanonical("1 tut.", "tut bitir\nise bitir")
+        }
+        assertTrue(failure.message.orEmpty(), failure.message.orEmpty().contains("İki aynı operatör adı bulunamaz"))
+    }
+
+    @Test fun canonicalConsolePolicyRequiresAnExplicitGrant() {
+        val (app, libraries) = compileCanonical("Konsol'a \"İzinli\" yazdır.", "", allowConsole = true)
+        val request = NopenRuntimeBridge.Request("console", "main.ns", "", bytecode = app, libraries = libraries)
+        val denied = Events()
+        NativeNopenRuntime().start(request, denied).use {
+            assertEquals(Phase.EXECUTION_ERROR, denied.done.poll(3, TimeUnit.SECONDS))
+        }
+        val allowed = Events()
+        NativeNopenRuntime().start(request.copy(allowConsole = true), allowed).use {
+            assertEquals(allowed.lines.toString(), Phase.COMPLETED, allowed.done.poll(3, TimeUnit.SECONDS))
+            assertTrue(allowed.lines.toString(), allowed.lines.any { it.text.contains("İzinli") })
+        }
+    }
+
+    private fun compileCanonical(source: String, table: String, library: String? = null,
+        allowConsole: Boolean = false): Pair<ByteArray, List<ByteArray>> {
+        val folder = Files.createTempDirectory("nopen-canonical-host-").toFile()
+        try {
+            val policies = if (allowConsole) """["sys:konsol:7"]""" else "[]"
+            File(folder, "nopen.project.json").writeText(
+                """{"name":"merhaba","entry":"main.ns","table":"nopen.nst","policies":$policies}""")
+            File(folder, "main.ns").writeText(source)
+            File(folder, "nopen.nst").writeText(table)
+            if (library != null) {
+                File(folder, "libs").mkdir()
+                File(folder, "libs/matematik.ns").writeText(library)
+            }
+            val fixture = File(folder, "Runtime/fixtures/std_native.npm2")
+            checkNotNull(fixture.parentFile).mkdirs()
+            File(checkNotNull(System.getProperty("nopen.host.fixture"))).copyTo(fixture)
+            val status = CanonicalCompilerCalls.compile(folder.path.toByteArray(Charsets.UTF_8))
+            check(status == 0) { File(folder, "diagnostics.txt").takeIf { it.isFile }?.readText() ?: "Compiler status $status" }
+            val output = File(folder, "build").listFiles().orEmpty()
+            return output.single { it.extension == "app" }.readBytes() to
+                output.filter { it.extension == "nbl" }.map(File::readBytes)
+        } finally {
+            folder.deleteRecursively()
         }
     }
 

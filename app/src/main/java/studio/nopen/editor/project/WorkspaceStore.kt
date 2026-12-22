@@ -32,6 +32,7 @@ internal class Workspace(
     var lastEditedAt = 0L
     var lastOpenedAt = 0L
     var showGameControls = false
+    var allowConsole = false
     val expandedDirectories = mutableSetOf("", "src")
 
     fun resolve(path: String): WorkspaceNode? {
@@ -172,7 +173,7 @@ internal class WorkspaceStore(private val context: Context) {
 
     val activeId: String? get() = settings.getString("active", null)
 
-    fun createProject(name: String): Workspace {
+    fun createProject(name: String, initialSource: String? = null, initialTable: String = ""): Workspace {
         require(isWorkspaceName(name)) { "Geçerli bir proje adı girin." }
         val manifest = ProjectManifest(name)
         if (!projects.isDirectory && !projects.mkdirs()) throw IOException("Çalışma alanı açılamadı.")
@@ -182,10 +183,10 @@ internal class WorkspaceStore(private val context: Context) {
         try {
             val root = LocalNode(staging, projects)
             root.createFile(ProjectManifest.FILE_NAME).writeText(manifest.toJson(), "")
-            root.createFile("nopen.nst")
+            root.createFile("nopen.nst").writeText(initialTable, "")
             val src = root.createDirectory("src")
             src.createFile("main.ns").writeText(
-                "// ${manifest.name}\n\"Merhaba, Nopen!\"yı tut.\n// Girdi denemesi için: satıroku.", "",
+                initialSource ?: "// ${manifest.name}\n\"Merhaba, Nopen!\" tut.\n// Girdi denemesi için: satıroku().", "",
             )
             listOf("libs", "assets", "build").forEach { root.createDirectory(it) }
             Files.move(staging.toPath(), File(projects, name).toPath())
@@ -279,6 +280,7 @@ internal class WorkspaceStore(private val context: Context) {
             workspace.lastEditedAt = entry.optLong("lastEditedAt")
             workspace.lastOpenedAt = entry.optLong("lastOpenedAt")
             workspace.showGameControls = entry.optBoolean("showGameControls")
+            workspace.allowConsole = entry.optBoolean("allowConsole")
             val files = entry.optJSONArray("tabs") ?: JSONArray()
             for (tab in 0 until files.length()) {
                 val saved = files.optJSONObject(tab) ?: continue
@@ -325,7 +327,8 @@ internal class WorkspaceStore(private val context: Context) {
             state.put(
                 JSONObject().put("id", workspace.id).put("name", workspace.displayName)
                     .put("file", workspace.activeFile.orEmpty()).put("tabs", files)
-                    .put("lastEditedAt", workspace.lastEditedAt).put("lastOpenedAt", workspace.lastOpenedAt).put("showGameControls", workspace.showGameControls),
+                    .put("lastEditedAt", workspace.lastEditedAt).put("lastOpenedAt", workspace.lastOpenedAt).put("showGameControls", workspace.showGameControls)
+                    .put("allowConsole", workspace.allowConsole),
             )
         }
         if (!settings.edit().putString("active", active?.id).putString("state", state.toString()).commit()) {

@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APKs
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  debug-apk:
+  debug-apks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,16 +17,26 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
-      - name: Sync pinned Nopen Runtime
-        run: ./scripts/sync-runtime.sh
+      - name: Build pinned NopenScript compiler and sync C11 runtime
+        run: ./scripts/build-canonical-compiler.sh
         env:
           NOPEN_RUNTIME_TOKEN: ${{ secrets.NOPEN_RUNTIME_TOKEN }}
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+      - run: ./scripts/test-native-host.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: app-debug.apk
+          name: nopen-editor-debug.apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nopen-runtime-debug.apk
+          path: runtime-app/build/outputs/apk/debug/runtime-app-debug.apk
           retention-days: 3
           if-no-files-found: error

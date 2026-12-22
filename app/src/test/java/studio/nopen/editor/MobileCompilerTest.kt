@@ -2,7 +2,7 @@ package studio.nopen.editor
 
 import org.junit.Assert.*
 import org.junit.Test
-import studio.nopen.editor.compiler.AppSourceMap
+import studio.nopen.editor.runtime.AppSourceMap
 import studio.nopen.editor.compiler.CompileProblem
 import studio.nopen.editor.compiler.MobileCompiler
 import studio.nopen.editor.compiler.OperatorTable

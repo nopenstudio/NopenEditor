@@ -4,6 +4,9 @@
 **/build/
 *.iml
 local.properties
+/shared/src/main/cpp/upstream/
+/shared/src/main/cpp/.nopen-sync.*/
+.cxx/
+/.nopenscript/
 /app/src/main/cpp/upstream/
 /app/src/main/cpp/.nopen-sync.*/
-.cxx/

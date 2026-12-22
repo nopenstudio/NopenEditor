@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <dlfcn.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -120,6 +121,14 @@ Java_studio_nopen_editor_runtime_NativeCalls_load(JNIEnv *env, jobject target, j
 }
 
 JNIEXPORT jboolean JNICALL
+Java_studio_nopen_editor_runtime_NativeCalls_allowConsole(JNIEnv *env, jobject target, jlong handle) {
+    (void)env;
+    (void)target;
+    editor_session *session = (editor_session *)(intptr_t)handle;
+    return nopen_embed_allow_policy(session->runtime, "sys", "konsol", 7) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
 Java_studio_nopen_editor_runtime_NativeCalls_execute(JNIEnv *env, jobject target, jlong handle) {
     (void)env;
     (void)target;
@@ -142,4 +151,22 @@ Java_studio_nopen_editor_runtime_NativeCalls_destroy(JNIEnv *env, jobject target
     nopen_embed_destroy(session->runtime);
     (*env)->DeleteGlobalRef(env, session->callbacks);
     free(session);
+}
+
+JNIEXPORT jint JNICALL
+Java_studio_nopen_editor_compiler_CanonicalCompilerCalls_compile(JNIEnv *env, jobject target, jbyteArray directory) {
+    (void)target;
+    void *library = dlopen("libnopen_compiler.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!library) return -1;
+    int (*compile)(const char *) = (int (*)(const char *))dlsym(library, "nopen_android_compile");
+    jsize size = (*env)->GetArrayLength(env, directory);
+    char *path = calloc((size_t)size + 1, 1);
+    jint result = -1;
+    if (compile && path) {
+        (*env)->GetByteArrayRegion(env, directory, 0, size, (jbyte *)path);
+        if (!(*env)->ExceptionCheck(env)) result = compile(path);
+    }
+    free(path);
+    dlclose(library);
+    return result;
 }
