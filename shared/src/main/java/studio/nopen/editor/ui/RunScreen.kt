@@ -161,15 +161,18 @@ class RunScreen(
             private val pending = ConsoleBuffer()
             private val pendingLock = Any()
             private var drainScheduled = false
+            private var outputEpoch = 0
 
             override fun onOutput(line: ConsoleLine) {
-                synchronized(pendingLock) {
+                val epoch = synchronized(pendingLock) {
                     pending.append(line)
                     if (drainScheduled) return
                     drainScheduled = true
+                    outputEpoch
                 }
                 postCurrent(ticket) {
                     val batch = synchronized(pendingLock) {
+                        if (epoch != outputEpoch) return@postCurrent
                         drainScheduled = false
                         pending.snapshot().also { pending.clear() }
                     }
@@ -178,6 +181,18 @@ class RunScreen(
             }
 
             override fun onInputRequested(waiting: Boolean) = postCurrent(ticket) { setInputEnabled(waiting) }
+
+            override fun onClear() {
+                synchronized(pendingLock) {
+                    outputEpoch++
+                    pending.clear()
+                    drainScheduled = false
+                }
+                postCurrent(ticket) {
+                    buffer.clear()
+                    renderConsole()
+                }
+            }
 
             override fun onPhase(phase: Phase) = postCurrent(ticket) { updatePhase(phase) }
 

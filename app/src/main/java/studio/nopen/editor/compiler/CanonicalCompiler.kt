@@ -47,6 +47,14 @@ internal class CanonicalCompiler(private val context: Context) {
             val fixture = File(stage, "Runtime/fixtures/std_native.npm2")
             fixture.parentFile?.mkdirs()
             context.assets.open("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
+            val sdk = File(stage, "nopen-sdk").apply { mkdir() }
+            for (name in context.assets.list("nopen-sdk").orEmpty()) {
+                if (name == "api2.editor.json" || name.matches(Regex("os\\.[a-z]+\\.npm2"))) {
+                    context.assets.open("nopen-sdk/$name").use { from ->
+                        File(sdk, name).outputStream().use { from.copyTo(it) }
+                    }
+                }
+            }
             val result = CanonicalCompilerCalls.compile(stage.path.toByteArray(Charsets.UTF_8))
             if (result != 0) throw diagnostic(input, stage, table?.name)
             val filename = File(stage, "result.txt").readText().removePrefix("\uFEFF")

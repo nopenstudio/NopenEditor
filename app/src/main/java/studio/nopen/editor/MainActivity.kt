@@ -61,6 +61,7 @@ import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceStore
 import studio.nopen.editor.project.isWorkspaceName
 import studio.nopen.editor.project.nsDemoSource
+import studio.nopen.editor.project.BclExample
 import studio.nopen.editor.runtime.LocalNopenRuntime
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.ui.Palette
@@ -240,7 +241,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         center = ProjectCenter(this, ::newProject, ::newDemoProject, { openTree.launch(null) }, ::showAppSettings,
-            ::chooseZip, ::showLessons, ::openRuntime, { archiveMenu(it) }) {
+            ::chooseZip, ::showLessons, ::openRuntime, ::newBclExample, ::showSdk, { archiveMenu(it) }) {
             safely { switchWorkspace(it) }
         }
         root.addView(center, FrameLayout.LayoutParams(-1, -1))
@@ -249,7 +250,7 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         root.addView(editorScreen, FrameLayout.LayoutParams(-1, -1))
-        val runtime = if (NativeCalls.available) NativeNopenRuntime() else LocalNopenRuntime()
+        val runtime = if (NativeCalls.available) NativeNopenRuntime(filesDir) else LocalNopenRuntime()
         runScreen = RunScreen(this, runtime, ::returnToCode, onJump = { path, line ->
             val location = path ?: runPath
             returnToCode()
@@ -622,6 +623,30 @@ class MainActivity : ComponentActivity() {
     private fun newDemoProject() = nameDialog("NSDemo Örneği", "Proje adı", initial = "NSDemo") { name ->
         leaveCurrent()
         switchWorkspace(store.createProject(name, nsDemoSource))
+    }
+
+    private fun newBclExample(example: BclExample) = nameDialog(example.title, "Proje adı", initial = example.name) { name ->
+        leaveCurrent()
+        switchWorkspace(store.createProject(name, example.source))
+    }
+
+    private fun showSdk() = safely {
+        val catalog = assets.open("nopen-sdk/api2.editor.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+        val providers = catalog.getJSONObject("providers")
+        val types = catalog.getJSONObject("types")
+        val names = providers.keys().asSequence().sorted().toList()
+        AlertDialog.Builder(this).setTitle("NopenOS API 2A")
+            .setItems(names.map { "$it · ${providers.getJSONArray(it).length()}" }.toTypedArray()) { _, index ->
+                val name = names[index]
+                val verbs = providers.getJSONArray(name)
+                val signatures = (0 until verbs.length()).joinToString("\n\n") { position ->
+                    val verb = verbs.getJSONObject(position)
+                    val args = verb.getString("arguments").map { types.getString(it.toString()) }
+                    val call = verb.getString("alias").split('.').joinToString(" › ")
+                    if (args.isEmpty()) call else args.joinToString(", ") + " >> " + call
+                }
+                AlertDialog.Builder(this).setTitle(name).setMessage(signatures).setPositiveButton("Kapat", null).show()
+            }.setNegativeButton("Kapat", null).show()
     }
 
     private fun createItem(directory: Boolean) = safely {

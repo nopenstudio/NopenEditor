@@ -5,14 +5,22 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nopen_embed.h"
+#include "nopen_host_api1.h"
+#include "nopen_host_api2.h"
+#include "nopen_script_api1.h"
+#include "nopen_script_api2.h"
 
 typedef struct {
     nopen_runtime_t *runtime;
+    nopen_api_ctx_t *api;
+    npa_system_host *system;
+    npa_host os;
     JNIEnv *env;
     jobject callbacks;
     jmethodID output;
     jmethodID input;
     jmethodID error;
+    jmethodID clear;
 } editor_session;
 
 static void send_output(void *data, const uint8_t *bytes, size_t len) {
@@ -63,6 +71,114 @@ static size_t stdin_line(void *data, uint8_t *buf, size_t cap) {
     return (*env)->ExceptionCheck(env) ? 0 : size;
 }
 
+static npa_status authorize(void *data, npa_service service) {
+    editor_session *session = data;
+    return session->os.authorize(session->os.user, service);
+}
+
+static npa_status terminal_write(void *data, nopen_api_ctx_t *ctx, npa_span bytes) {
+    if (npa_cancelled(ctx)) return NPA_CANCELLED;
+    editor_session *session = data;
+    send_output(data, (const uint8_t *)bytes.data, bytes.len);
+    return (*session->env)->ExceptionCheck(session->env) ? NPA_IO : NPA_OK;
+}
+
+static npa_status terminal_read(void *data, nopen_api_ctx_t *ctx, size_t limit, npa_buf *out) {
+    editor_session *session = data;
+    JNIEnv *env = session->env;
+    if (npa_cancelled(ctx)) return NPA_CANCELLED;
+    if ((*env)->ExceptionCheck(env)) return NPA_IO;
+    if (limit > INT_MAX) return NPA_LIMIT;
+    jbyteArray value = (*env)->CallObjectMethod(env, session->callbacks, session->input, (jint)limit);
+    npa_status status = NPA_IO;
+    if (npa_cancelled(ctx)) {
+        status = NPA_CANCELLED;
+    } else if (value && !(*env)->ExceptionCheck(env)) {
+        jsize length = (*env)->GetArrayLength(env, value);
+        if ((size_t)length <= limit) {
+            char *line = calloc((size_t)length + 1u, 1u);
+            status = NPA_NOMEM;
+            if (line) {
+                if (length) (*env)->GetByteArrayRegion(env, value, 0, length, (jbyte *)line);
+                if ((*env)->ExceptionCheck(env)) {
+                    free(line);
+                    status = NPA_IO;
+                } else {
+                    *out = (npa_buf){line, (size_t)length};
+                    status = NPA_OK;
+                }
+            }
+        }
+    }
+    if (value) (*env)->DeleteLocalRef(env, value);
+    return status;
+}
+
+static npa_status terminal_clear(void *data, nopen_api_ctx_t *ctx) {
+    if (npa_cancelled(ctx)) return NPA_CANCELLED;
+    editor_session *session = data;
+    JNIEnv *env = session->env;
+    (*env)->CallVoidMethod(env, session->callbacks, session->clear);
+    return (*env)->ExceptionCheck(env) ? NPA_IO : NPA_OK;
+}
+
+static npa_status monotonic(void *data, uint64_t *out) {
+    editor_session *session = data;
+    return session->os.monotonic_us(session->os.user, out);
+}
+
+static npa_status utc(void *data, int64_t *out) {
+    editor_session *session = data;
+    return session->os.unix_us(session->os.user, out);
+}
+
+static npa_status sleep_slice(void *data, nopen_api_ctx_t *ctx, uint32_t us) {
+    editor_session *session = data;
+    return session->os.sleep_us(session->os.user, ctx, us);
+}
+
+static npa_status file_op(void *data, nopen_api_ctx_t *ctx, npa_service service, npa_file_op op,
+                          npa_span path, npa_span input, npa_buf *buffer, npa_value *value) {
+    editor_session *session = data;
+    return session->os.file(session->os.user, ctx, service, op, path, input, buffer, value);
+}
+
+static bool configure(editor_session *session, const char *assets, const char *save, bool console, bool random) {
+    if (session->api || session->system) return false;
+    if (npa_system_host_create(assets, save, console, &session->system, &session->os) != NPA_OK)
+        return false;
+    const npa_host host = {
+        .user = session, .platform = session->os.platform, .authorize = authorize,
+        .terminal_write = terminal_write, .terminal_read = terminal_read, .terminal_clear = terminal_clear,
+        .monotonic_us = monotonic, .unix_us = utc, .sleep_us = sleep_slice, .file = file_op
+    };
+    uint64_t seed = 0;
+    monotonic(session, &seed);
+    session->api = npa_create(&host, 0, NULL, seed);
+    return session->api && npa2_configure_system(session->api, random) == NPA_OK &&
+           npa_script_register(session->api, session->runtime) &&
+           npa2_script_register(session->api, session->runtime) &&
+           (!console || (nopen_embed_allow_policy(session->runtime, "sys", "konsol", 7) &&
+                         nopen_embed_allow_policy(session->runtime, "os", "konsol", 3))) &&
+           (!assets || nopen_embed_allow_policy(session->runtime, "os", "assets", 3)) &&
+           (!save || nopen_embed_allow_policy(session->runtime, "os", "save", 3)) &&
+           (!random || nopen_embed_allow_policy(session->runtime, "os", "kripto", 3));
+}
+
+static char *path_from_java(JNIEnv *env, jbyteArray path) {
+    if (!path) return NULL;
+    jsize size = (*env)->GetArrayLength(env, path);
+    if (size <= 0 || size > 4096) return NULL;
+    char *result = calloc((size_t)size + 1u, 1u);
+    if (!result) return NULL;
+    (*env)->GetByteArrayRegion(env, path, 0, size, (jbyte *)result);
+    if ((*env)->ExceptionCheck(env) || result[0] != '/' || memchr(result, '\0', (size_t)size)) {
+        free(result);
+        return NULL;
+    }
+    return result;
+}
+
 JNIEXPORT jlong JNICALL
 Java_studio_nopen_editor_runtime_NativeCalls_create(JNIEnv *env, jobject target, jobject callbacks) {
     (void)target;
@@ -77,6 +193,8 @@ Java_studio_nopen_editor_runtime_NativeCalls_create(JNIEnv *env, jobject target,
     if (!session->input) goto fail;
     session->error = (*env)->GetMethodID(env, type, "error", "(III[B)V");
     if (!session->error) goto fail;
+    session->clear = (*env)->GetMethodID(env, type, "clear", "()V");
+    if (!session->clear) goto fail;
     session->callbacks = (*env)->NewGlobalRef(env, callbacks);
     if (!session->callbacks) goto fail;
     const nopen_embed_callbacks_t hooks = { send_output, send_tut, send_error, stdin_line, session };
@@ -108,7 +226,8 @@ Java_studio_nopen_editor_runtime_NativeCalls_load(JNIEnv *env, jobject target, j
                                                 jbyteArray app, jobjectArray libraries) {
     (void)target;
     editor_session *session = (editor_session *)(intptr_t)handle;
-    if (!nopen_embed_register_builtin_std_native(session->runtime) || !load_bytes(env, session, app, true)) {
+    if ((!session->api && !configure(session, NULL, NULL, false, false)) ||
+        !nopen_embed_register_builtin_std_native(session->runtime) || !load_bytes(env, session, app, true)) {
         return JNI_FALSE;
     }
     for (jsize i = 0; i < (*env)->GetArrayLength(env, libraries); ++i) {
@@ -121,11 +240,17 @@ Java_studio_nopen_editor_runtime_NativeCalls_load(JNIEnv *env, jobject target, j
 }
 
 JNIEXPORT jboolean JNICALL
-Java_studio_nopen_editor_runtime_NativeCalls_allowConsole(JNIEnv *env, jobject target, jlong handle) {
-    (void)env;
+Java_studio_nopen_editor_runtime_NativeCalls_configure(JNIEnv *env, jobject target, jlong handle,
+                                                       jbyteArray assets, jbyteArray save, jboolean console) {
     (void)target;
     editor_session *session = (editor_session *)(intptr_t)handle;
-    return nopen_embed_allow_policy(session->runtime, "sys", "konsol", 7) ? JNI_TRUE : JNI_FALSE;
+    char *assets_path = path_from_java(env, assets);
+    char *save_path = path_from_java(env, save);
+    bool ok = (!assets || assets_path) && (!save || save_path) &&
+              configure(session, assets_path, save_path, console, true);
+    free(assets_path);
+    free(save_path);
+    return ok ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -149,6 +274,8 @@ Java_studio_nopen_editor_runtime_NativeCalls_destroy(JNIEnv *env, jobject target
     (void)target;
     editor_session *session = (editor_session *)(intptr_t)handle;
     nopen_embed_destroy(session->runtime);
+    npa_destroy(session->api);
+    npa_system_host_destroy(session->system);
     (*env)->DeleteGlobalRef(env, session->callbacks);
     free(session);
 }

@@ -146,7 +146,7 @@ class RuntimeActivity : ComponentActivity() {
                 })
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        session = RunScreen(this, NativeNopenRuntime(), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
+        session = RunScreen(this, NativeNopenRuntime(filesDir), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
             showGameTab = false, canJumpToSource = false).apply { visibility = View.GONE }
         root.addView(browser, FrameLayout.LayoutParams(-1, -1))
         root.addView(session, FrameLayout.LayoutParams(-1, -1))

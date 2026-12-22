@@ -8,6 +8,8 @@ val canonicalMarker = canonical.get().file(".compiler-revision").asFile
 val withCanonical = canonicalMarker.isFile
 if (withCanonical) {
     check(canonicalMarker.readText().trim() == rootProject.file("scripts/nopenscript-revision").readText().trim())
+    check(canonical.get().file(".sdk-revision").asFile.readText().trim() ==
+        rootProject.file("scripts/nopenos-revision").readText().trim())
 }
 
 android {
@@ -43,6 +45,7 @@ android {
             else {
                 test.systemProperty("java.library.path", runtimePath)
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
+                test.systemProperty("nopen.host.sdk", rootProject.file("shared/src/main/cpp/nopenos/sdk"))
                 providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
                 providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }
             }

@@ -25,6 +25,7 @@ interface NopenRuntimeBridge {
         fun onOutput(line: ConsoleLine)
         fun onInputRequested(waiting: Boolean)
         fun onPhase(phase: Phase)
+        fun onClear() = Unit
         fun onMeasuredFps(framesPerSecond: Int?) = Unit
     }
 

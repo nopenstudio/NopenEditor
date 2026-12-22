@@ -13,7 +13,9 @@ import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import studio.nopen.editor.R
 import studio.nopen.editor.project.ProjectManifest
+import studio.nopen.editor.project.BclExample
 import studio.nopen.editor.project.Workspace
+import studio.nopen.editor.project.bclExamples
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
 internal class ProjectCenter(
@@ -25,6 +27,8 @@ internal class ProjectCenter(
     onImport: () -> Unit,
     onLessons: () -> Unit,
     onRuntime: () -> Unit,
+    onBclExample: (BclExample) -> Unit,
+    onSdk: () -> Unit,
     private val onProjectMenu: (Workspace) -> Unit,
     private val onOpenProject: (Workspace) -> Unit,
 ) : LinearLayout(context) {
@@ -82,6 +86,11 @@ internal class ProjectCenter(
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
                 addView(context.action("NSDemo Örneği", outline = Palette.border, onClick = onDemo),
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                for (example in bclExamples) {
+                    addView(context.action(example.title, outline = Palette.border) { onBclExample(example) },
+                        LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                }
+                addView(context.action("NopenOS standart kitaplığı", color = Palette.muted, onClick = onSdk))
                 addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD

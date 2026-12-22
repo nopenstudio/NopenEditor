@@ -3,6 +3,7 @@ package studio.nopen.editor.runtime
 import android.view.Surface
 import androidx.annotation.Keep
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -19,7 +20,7 @@ object NativeCalls {
     external fun create(callbacks: NativeCallbacks): Long
     external fun load(handle: Long, app: ByteArray, libraries: Array<ByteArray>): Boolean
     external fun execute(handle: Long): Boolean
-    external fun allowConsole(handle: Long): Boolean
+    external fun configure(handle: Long, assets: ByteArray?, save: ByteArray?, allowConsole: Boolean): Boolean
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
 }
@@ -29,17 +30,19 @@ interface NativeCallbacks {
     fun output(bytes: ByteArray)
     fun input(capacity: Int): ByteArray
     fun error(status: Int, function: Int, pc: Int, message: ByteArray)
+    fun clear() = Unit
 }
 
-class NativeNopenRuntime : NopenRuntimeBridge {
-    override val backendName = "NopenScript C11 · ABI 1.1"
+class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridge {
+    override val backendName = "NopenOS API 2A (API 1 uyumlu)"
 
     override fun start(request: NopenRuntimeBridge.Request, listener: NopenRuntimeBridge.Listener): NopenRuntimeBridge.Session =
-        Execution(request, listener).also { worker.execute(it::run) }
+        Execution(request, listener, filesDir).also { worker.execute(it::run) }
 
     private class Execution(
         private val request: NopenRuntimeBridge.Request,
         private val listener: NopenRuntimeBridge.Listener,
+        private val filesDir: File?,
     ) : NopenRuntimeBridge.Session, NativeCallbacks {
         private val lock = ReentrantLock()
         private val inputChanged = lock.newCondition()
@@ -69,7 +72,16 @@ class NativeNopenRuntime : NopenRuntimeBridge {
                     if (stopped) return
                     handle = runtime
                 }
-                val allowed = !request.allowConsole || NativeCalls.allowConsole(runtime)
+                val roots = try {
+                    filesDir?.let { RuntimeSandbox.forProject(it, request.projectId) }
+                } catch (_: java.io.IOException) {
+                    lock.withLock {
+                        if (!stopped) listener.onOutput(ConsoleLine("Özel çalışma alanı açılamadı.", ConsoleLine.Kind.ERROR))
+                    }
+                    phase(Phase.VALIDATION_ERROR)
+                    return
+                }
+                val allowed = NativeCalls.configure(runtime, roots?.assets, roots?.save, request.allowConsole)
                 val ready = allowed && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
                 if (!ready) {
                     phase(Phase.VALIDATION_ERROR)
@@ -92,6 +104,10 @@ class NativeNopenRuntime : NopenRuntimeBridge {
 
         override fun output(bytes: ByteArray) = lock.withLock {
             if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8)))
+        }
+
+        override fun clear() = lock.withLock {
+            if (!stopped) listener.onClear()
         }
 
         override fun input(capacity: Int): ByteArray = lock.withLock {
