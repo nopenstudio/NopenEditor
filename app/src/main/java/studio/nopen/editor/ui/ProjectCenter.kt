@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.text.TextUtils
-import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -20,8 +19,13 @@ import studio.nopen.editor.project.Workspace
 internal class ProjectCenter(
     context: Context,
     onNewProject: () -> Unit,
+    onDemo: () -> Unit,
     onOpenFolder: () -> Unit,
     onSettings: () -> Unit,
+    onImport: () -> Unit,
+    onLessons: () -> Unit,
+    onRuntime: () -> Unit,
+    private val onProjectMenu: (Workspace) -> Unit,
     private val onOpenProject: (Workspace) -> Unit,
 ) : LinearLayout(context) {
     private val projects = context.column()
@@ -71,6 +75,14 @@ internal class ProjectCenter(
                     outline = Palette.border, onClick = onOpenFolder), LayoutParams(MATCH_PARENT, context.dp(54)).apply {
                     topMargin = context.dp(12)
                 })
+                addView(context.action("ZIP'ten Proje İçe Aktar", outline = Palette.border, onClick = onImport),
+                    LayoutParams(MATCH_PARENT, context.dp(48)).apply { topMargin = context.dp(10) })
+                addView(context.action("Adım Adım NopenScript", background = Palette.panel,
+                    outline = Palette.border, onClick = onLessons),
+                    LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                addView(context.action("NSDemo Örneği", outline = Palette.border, onClick = onDemo),
+                    LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD
                     ViewCompat.setAccessibilityHeading(this, true)
@@ -100,14 +112,16 @@ internal class ProjectCenter(
                 val manifest = node?.let { ProjectManifest.parse(it.readText()) }
                 val edited = maxOf(workspace.lastEditedAt, workspace.root.lastModified, node?.lastModified ?: 0,
                     manifest?.let { workspace.resolve(it.entry)?.lastModified } ?: 0)
-                Recent(workspace, manifest?.name ?: workspace.root.name, manifest != null, edited)
+                Recent(workspace, manifest?.name ?: workspace.displayName, manifest != null, edited,
+                    if (!workspace.root.writable) "Salt okunur" else if (workspace.external) "Harici • Kopya kaydı" else "Yerel")
             }
             details.getOrElse {
-                Recent(workspace, workspace.root.name, false, workspace.lastEditedAt,
-                    "${workspace.root.name} proje bilgileri okunamadı.")
+                Recent(workspace, workspace.displayName, false, workspace.lastEditedAt,
+                    if (workspace.accessError != null) "Erişim yok" else "Manifest okunamadı",
+                    workspace.accessError ?: "${workspace.displayName} proje bilgileri okunamadı.")
             }
         }
-        for (project in recent.sortedByDescending { it.edited }) {
+        for (project in recent.sortedByDescending { maxOf(it.edited, it.workspace.lastOpenedAt) }) {
             addCard(project)
         }
         return recent.firstNotNullOfOrNull { it.warning }
@@ -120,10 +134,10 @@ internal class ProjectCenter(
             ellipsize = TextUtils.TruncateAt.END
         }
         val whenEdited = if (project.edited > 0) {
-            DateUtils.getRelativeTimeSpanString(project.edited, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+            turkishRelativeTime(project.edited, System.currentTimeMillis())
         } else "Son düzenleme bilinmiyor"
         val fileLabel = if (project.isProject) ProjectManifest.FILE_NAME else "Klasör"
-        val description = context.label("$fileLabel • $whenEdited", 12f, Palette.muted).apply {
+        val description = context.label("$fileLabel • $whenEdited\n${project.access}", 12f, Palette.muted).apply {
             setPadding(0, context.dp(4), 0, 0)
         }
         val card = context.row().apply {
@@ -144,6 +158,9 @@ internal class ProjectCenter(
                 }, LayoutParams(WRAP_CONTENT, context.dp(28)).apply { marginStart = context.dp(8) })
             }
         }
+        card.addView(context.action("⋮", size = 19f, horizontalPadding = 0) { onProjectMenu(project.workspace) }.apply {
+            contentDescription = "${project.name} proje menüsü"
+        }, LayoutParams(context.dp(48), context.dp(48)))
         projects.addView(card, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
     }
 
@@ -152,6 +169,7 @@ internal class ProjectCenter(
         val name: String,
         val isProject: Boolean,
         val edited: Long,
+        val access: String,
         val warning: String? = null,
     )
 

@@ -7,7 +7,8 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import studio.nopen.editor.R
+import androidx.core.view.isVisible
+import studio.nopen.shared.R
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Control
 
@@ -27,6 +28,8 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
     private val buttons = mutableListOf<ActionTextView>()
     private val held = mutableSetOf<Control>()
     private val controller = buildController()
+    private val engineBadge = context.label(size = 11f)
+    private var engineConnected = false
     private var session: NopenRuntimeBridge.Session? = null
     private var widthPx = 0
     private var heightPx = 0
@@ -41,6 +44,7 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (widthPx != width || heightPx != height) releaseControls()
                 widthPx = width
                 heightPx = height
                 attachSurface()
@@ -57,11 +61,10 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
         })
         val viewport = FrameLayout(context).apply {
             addView(surface, FrameLayout.LayoutParams(-1, -1))
-            addView(context.label(context.getString(R.string.viewport_fps_target), 11f).apply {
+            addView(engineBadge.apply {
                 gravity = Gravity.CENTER
                 setPadding(context.dp(10), context.dp(6), context.dp(10), context.dp(6))
                 background = context.rounded(0xD915151A.toInt(), 10, Palette.border)
-                contentDescription = context.getString(R.string.viewport_fps_target_description)
             }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
                 topMargin = context.dp(12)
                 marginEnd = context.dp(12)
@@ -69,6 +72,16 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
             addView(controller, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
                 bottomMargin = context.dp(66)
             })
+            addOnLayoutChangeListener { _, left, viewTop, right, bottom, _, _, _, _ ->
+                val wide = right - left >= context.dp(440)
+                val short = bottom - viewTop < context.dp(225)
+                val margin = context.dp(if (wide && short) 8 else 66)
+                val params = controller.layoutParams as FrameLayout.LayoutParams
+                if (params.bottomMargin != margin) {
+                    params.bottomMargin = margin
+                    controller.layoutParams = params
+                }
+            }
             addView(context.row().apply {
                 background = context.rounded(0xD915151A.toInt(), 14, Palette.border)
                 for (button in listOf(pauseButton, refreshButton, wireframeButton)) {
@@ -89,13 +102,23 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
         reset(false)
     }
 
-    fun reset(showController: Boolean) {
+    fun reset(showController: Boolean, engineConnected: Boolean = false) {
+        this.engineConnected = engineConnected
         releaseControls()
         paused = false
         wireframe = false
         controller.visibility = if (showController) VISIBLE else GONE
         setStatus(context.getString(R.string.runtime_starting), null)
         updateControls()
+    }
+
+    fun setSceneVisible(visible: Boolean) {
+        if (!visible) {
+            releaseControls()
+            session?.setSurface(null, 0, 0)
+        }
+        visibility = if (visible) VISIBLE else GONE
+        if (visible) attachSurface()
     }
 
     fun attach(newSession: NopenRuntimeBridge.Session?) {
@@ -114,6 +137,7 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
 
     private fun togglePause() {
         paused = !paused
+        session?.setPaused(paused)
         if (paused) {
             releaseControls()
             session?.setSurface(null, 0, 0)
@@ -126,7 +150,7 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
 
     private fun attachSurface() {
         val holder = surface.holder
-        if (!paused && widthPx > 0 && heightPx > 0 && holder.surface.isValid) {
+        if (isVisible && !paused && widthPx > 0 && heightPx > 0 && holder.surface.isValid) {
             session?.setSurface(holder.surface, widthPx, heightPx)
         }
     }
@@ -135,7 +159,9 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
         val runtime = Runtime.getRuntime()
         val heapMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
         val size = if (widthPx > 0) context.getString(R.string.viewport_dimensions, widthPx, heightPx) else "—"
-        val fps = if (paused) "0" else framesPerSecond?.toString() ?: "—"
+        val fps = if (paused) "—" else framesPerSecond?.toString() ?: "—"
+        val mode = context.getString(if (engineConnected) R.string.viewport_engine else R.string.viewport_preview)
+        engineBadge.text = mode
         viewportStatus.text = context.getString(R.string.viewport_status, size, fps, heapMb)
     }
 
@@ -161,16 +187,16 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
                 addView(context.row().apply {
                     keys.forEach { control ->
                         val key = control?.let(::controlButton) ?: android.view.View(context)
-                        addView(key, LayoutParams(context.dp(44), context.dp(44)))
+                        addView(key, LayoutParams(context.dp(48), context.dp(48)))
                     }
                 })
             }
         })
         addView(android.view.View(context), LayoutParams(0, 1, 1f))
-        addView(controlButton(Control.B), LayoutParams(context.dp(46), context.dp(46)).apply {
+        addView(controlButton(Control.B), LayoutParams(context.dp(48), context.dp(48)).apply {
             marginEnd = context.dp(6)
         })
-        addView(controlButton(Control.A), LayoutParams(context.dp(46), context.dp(46)).apply {
+        addView(controlButton(Control.A), LayoutParams(context.dp(48), context.dp(48)).apply {
             bottomMargin = context.dp(15)
         })
     }
@@ -186,30 +212,50 @@ internal class GameViewport(context: Context) : LinearLayout(context) {
         }
         return context.action(symbol, background = 0xD915151A.toInt(), size = 16f,
             horizontalPadding = 0, radius = 22, outline = Palette.border) {
-            if (control !in held) {
+            if (!paused && isShown && control !in held) {
                 session?.setControl(control, true)
                 session?.setControl(control, false)
             }
         }.apply {
             contentDescription = description
             buttons += this
+            var pointer = -1
             setOnTouchListener { view, event ->
+                if (!view.isEnabled || session == null) return@setOnTouchListener false
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
+                        pointer = event.getPointerId(0)
                         if (held.add(control)) session?.setControl(control, true)
                         view.isPressed = true
-                        true
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (event.actionMasked == MotionEvent.ACTION_UP && control in held) view.performClick()
-                        if (held.remove(control)) session?.setControl(control, false)
-                        view.isPressed = false
-                        true
+                    MotionEvent.ACTION_MOVE -> {
+                        val index = event.findPointerIndex(pointer)
+                        if (index < 0 || event.getX(index) !in 0f..view.width.toFloat() ||
+                            event.getY(index) !in 0f..view.height.toFloat()) {
+                            release(control, view)
+                            pointer = -1
+                        }
                     }
-                    else -> true
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                        if (event.getPointerId(event.actionIndex) == pointer && control in held) {
+                            view.performClick()
+                            release(control, view)
+                            pointer = -1
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        release(control, view)
+                        pointer = -1
+                    }
                 }
+                true
             }
         }
+    }
+
+    private fun release(control: Control, view: android.view.View) {
+        if (held.remove(control)) session?.setControl(control, false)
+        view.isPressed = false
     }
 
     private fun releaseControls() {

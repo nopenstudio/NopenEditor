@@ -1,6 +1,13 @@
 plugins {
-    id("com.android.application") version "8.9.3"
-    id("org.jetbrains.kotlin.android") version "2.1.21"
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+val canonical = layout.buildDirectory.dir("canonical")
+val canonicalMarker = canonical.get().file(".compiler-revision").asFile
+val withCanonical = canonicalMarker.isFile
+if (withCanonical) {
+    check(canonicalMarker.readText().trim() == rootProject.file("scripts/nopenscript-revision").readText().trim())
 }
 
 android {
@@ -11,13 +18,35 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.2.0"
+    }
+
+    if (withCanonical) {
+        sourceSets.named("main") {
+            jniLibs.srcDir(canonical.map { it.dir("jniLibs") })
+            assets.srcDir(canonical.map { it.dir("assets") })
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { test ->
+            test.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            val runtimePath = providers.environmentVariable("NOPEN_HOST_RUNTIME").orNull
+            if (runtimePath == null) test.filter.excludeTestsMatching("*.NativeHostRuntimeTest")
+            else {
+                test.systemProperty("java.library.path", runtimePath)
+                test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
+                providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
+                providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }
+            }
+        }
     }
 
     lint {
@@ -32,7 +61,9 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":shared"))
     implementation("androidx.activity:activity-ktx:1.10.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.15.1")
     testImplementation("org.json:json:20250107")
 }

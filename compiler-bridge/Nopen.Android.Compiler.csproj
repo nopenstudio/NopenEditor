@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>libnopen_compiler</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <NativeLib>Shared</NativeLib>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <NativeLibrary Include="$(UnicodeLibrary)" />
+    <DirectPInvoke Include="__Internal" />
+    <LinkerArg Include="-Wl,-soname,libnopen_compiler.so" />
+    <LinkerArg Include="-Wl,-z,max-page-size=16384" Condition="$(RuntimeIdentifier.StartsWith('android-'))" />
+    <Compile Include="AndroidCompiler.cs" />
+    <Compile Include="$(UpstreamCompiler)/**/*.cs"
+             Exclude="$(UpstreamCompiler)/obj/**/*.cs;$(UpstreamCompiler)/bin/**/*.cs;$(UpstreamCompiler)/ProjectCli.cs;$(UpstreamCompiler)/Program.cs;$(UpstreamCompiler)/Emission/AppIr.cs;$(UpstreamCompiler)/Syntax/Unicode15.cs" />
+    <Compile Include="$(AdaptedProjectCli)" />
+    <Compile Include="$(AdaptedAppIr)" />
+    <Compile Include="$(AdaptedUnicode)" />
+  </ItemGroup>
+</Project>
