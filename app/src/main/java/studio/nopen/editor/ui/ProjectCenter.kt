@@ -19,6 +19,7 @@ import studio.nopen.editor.project.Workspace
 internal class ProjectCenter(
     context: Context,
     onNewProject: () -> Unit,
+    onDemo: () -> Unit,
     onOpenFolder: () -> Unit,
     onSettings: () -> Unit,
     onImport: () -> Unit,
@@ -78,6 +79,8 @@ internal class ProjectCenter(
                     LayoutParams(MATCH_PARENT, context.dp(48)).apply { topMargin = context.dp(10) })
                 addView(context.action("Adım Adım NopenScript", background = Palette.panel,
                     outline = Palette.border, onClick = onLessons),
+                    LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                addView(context.action("NSDemo Örneği", outline = Palette.border, onClick = onDemo),
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
                 addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {

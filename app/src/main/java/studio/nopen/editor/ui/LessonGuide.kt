@@ -29,7 +29,7 @@ internal class LessonGuide(private val context: Context, private val openPractic
             if (lesson.table.isNotEmpty()) addView(code("nopen.nst\n" + lesson.table.trimEnd()))
             addView(code(lesson.source))
             val input = lesson.input?.let { "Girdi: $it\n" }.orEmpty()
-            addView(label(input + "Beklenen çıktı: ${lesson.expected}", 14f, Palette.success))
+            addView(label(input + "Beklenen çıktı:\n${lesson.expected}", 14f, Palette.success))
             addView(label("Alıştırma: ${lesson.exercise}", 14f).apply { setPadding(0, dp(12), 0, 0) })
         }
         val scroller = ScrollView(this).apply { addView(content) }

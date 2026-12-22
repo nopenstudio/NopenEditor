@@ -6,14 +6,17 @@ internal object NopenSyntax {
     enum class Kind { KEYWORD, BOOLEAN, TYPE, COMMENT, STRING, SUFFIX }
     data class Token(val start: Int, val end: Int, val kind: Kind)
 
-    private val keywords = setOf("oluştur", "fiil", "ise", "tekrarla", "tut", "değil", "ile", "bu", "sil", "satıroku", "yazdır", "sayıyazdır", "yazıyaçevir")
+    private val keywords = setOf(
+        "oluştur", "fiil", "Fiil", "ise", "tekrarla", "tut", "değil", "ile", "bu",
+        "sil", "satıroku", "yazdır", "sayıyazdır", "yazıyaçevir", ">>",
+    )
     private val booleans = setOf("Doğru", "Yanlış")
-    private val types = setOf("Byte", "Karakter", "Yazı", "Komut", "Liste")
+    private val types = setOf("Byte", "Karakter", "Yazı", "Komut", "Liste", "Nesne")
     private val pattern = Regex(
         """(?<comment>(?:#|//)[^\r\n]*)|(?<string>"(?:\\[^\r\n]|[^"\\\r\n])*+(?:"|\\)?)|""" +
             """(?<suffix>['’](?:ndaki|ndeki|daki|deki|taki|teki|ndan|nden|dan|den|tan|ten|nın|nin|nun|nün|ın|in|un|ün|ya|ye|yı|yi|yu|yü|nı|ni|nu|nü|a|e|ı|i|u|ü)(?!['\p{L}\p{M}\p{N}_]))|""" +
             """(?<type>(?<![\p{L}\p{M}\p{N}_])(?:Tam|Ondalıklı)[\t ]+Sayı(?![\p{L}\p{M}\p{N}_]))|""" +
-            """[\p{L}\p{M}\p{N}_]+"""
+            """>>|[\p{L}\p{M}\p{N}_]+"""
     )
 
     fun tokenize(text: CharSequence, aliases: Set<String> = emptySet()): List<Token> = buildList {

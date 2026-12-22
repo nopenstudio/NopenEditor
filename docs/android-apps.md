@@ -10,6 +10,8 @@ Nopen Editor kaynak dosyalarını ve projeleri düzenler. Nopen Runtime, ABI 1.1
 4. Bağımsız kullanım için **.app dosyası aç** veya **Klasörde .app ara** komutunu kullanın. Arama, Android dosya seçicisinde izin verilen klasörle sınırlıdır ve alt dizinleri de tarar. Tek belge seçildiğinde sağlayıcı bu dosyanın kardeşlerine erişim vermez. Kitaplık gerektiren paketleri proje klasörü üzerinden açın.
 5. Runtime’daki **Nopen Editor’ü aç** düğmesi Editör’e döner. Gönderilen dosyalar Android’in geçici, salt okunur içerik izinleriyle erişilebilir.
 
+**NSDemo Örneği** düğmesi tür çıkarımı, tür dönüşümü ve fiil çağrılarını deneyebileceğiniz bir proje oluşturur.
+
 ## Derleyici ve çalışma zamanı
 
 - İki bileşen de [sabitlenmiş NopenScript revizyonundan](../scripts/nopenscript-revision) üretilir. Derleyici, üst deponun C# proje derleme hattını kullanır ve Android için .NET 10 NativeAOT kütüphanesine dönüşür. Köprü, JSON için kaynak üretimi ve Unicode 15 NFC için sabitlenmiş utf8proc normalizasyonu kullanır.

@@ -28,23 +28,38 @@ internal val lessons = listOf(
             "Koşul doğru" tut.
         }
         """.trimIndent(), "Koşul doğru", "Devam değerini Yanlış yap. Mesaj görünmemeli."),
-    Lesson("Canlı nesneler", "Bir nesne oluştur, değerini oku ve nesneyi sil.",
+    Lesson("Tür çıkarımı ve tür kilidi",
+        "oluştur başlangıç değerinden türü çıkarır. Tam Sayı oluştur açık bir tür kilidi koyar. Yazı ile türü açıkça değiştir.",
         """
-        oluştur |Puan|: 7.
-        Puan'ın değeri tut.
-        Puan'ı sil.
-        """.trimIndent(), "7", "Başlangıç değerini 11 yap ve konsolu kontrol et."),
-    Lesson("İşlev ve dönüş değeri", "İki parametreli bir işlev tanımla ve çağır.",
+        oluştur |Sayac|: 0.
+        Tam Sayı oluştur |X|: 5.
+        Sayac: Sayac + X.
+        Sayac tut.
+        Sayac: Yazı "on".
+        Sayac tut.
+        """.trimIndent(), "5\non", "X'e bir Yazı değeri atamayı dene ve E_TYPE hatasını gözlemle."),
+    Lesson("Nesne ve Fiil",
+        "Parametreli blok otomatik olarak Fiil olur. Argümanları fiil adından önce ile veya >> ile yaz. " +
+            "Parametresiz fiili Fiil oluştur ile bildirip adıyla çalıştır. Bir Nesne çağrılamaz, ancak Fiil'e dönüştürülebilir.",
         """
+        oluştur |Ekran|: { Genişlik: 800. }
+        oluştur |Mesaj|: "".
         oluştur |Topla|: Tam Sayı a, Tam Sayı b {
             (a + b) tut.
         }
-        Sonuç: Topla(4, 6).
-        Sonuç tut.
-        """.trimIndent(), "10", "Topla çağrısında 4 yerine 9 yaz. Sonuç 15 olmalı."),
+        Fiil oluştur |Selamla|: { Mesaj: "Merhaba!". }
+        30, 12 ile Topla tut.
+        30, 12 >> Topla tut.
+        Selamla.
+        Mesaj tut.
+        Ekran: Fiil { Mesaj: "Ekran hazır.". }
+        Ekran.
+        Mesaj tut.
+        """.trimIndent(), "42\n42\nMerhaba!\nEkran hazır.",
+        "Ekran. satırını tür dönüşümünün önüne taşı ve E_NOT_CALLABLE hatasını gözlemle."),
     Lesson("Konsoldan girdi", "C11 çalışma zamanına satır gönder ve geri yazdır.",
         """
-        İsim: satıroku().
+        İsim: >> satıroku.
         İsim tut.
         """.trimIndent(), "Deniz", "Editör içinde ve Runtime’da farklı bir ad girip çıktıyı karşılaştır.",
         input = "Deniz"),

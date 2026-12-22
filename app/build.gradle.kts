@@ -43,6 +43,8 @@ android {
             else {
                 test.systemProperty("java.library.path", runtimePath)
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
+                providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
+                providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }
             }
         }
     }

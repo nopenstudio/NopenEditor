@@ -60,6 +60,7 @@ import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceStore
 import studio.nopen.editor.project.isWorkspaceName
+import studio.nopen.editor.project.nsDemoSource
 import studio.nopen.editor.runtime.LocalNopenRuntime
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.ui.Palette
@@ -238,7 +239,7 @@ class MainActivity : ComponentActivity() {
             drawer.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
-        center = ProjectCenter(this, ::newProject, { openTree.launch(null) }, ::showAppSettings,
+        center = ProjectCenter(this, ::newProject, ::newDemoProject, { openTree.launch(null) }, ::showAppSettings,
             ::chooseZip, ::showLessons, ::openRuntime, { archiveMenu(it) }) {
             safely { switchWorkspace(it) }
         }
@@ -338,7 +339,7 @@ class MainActivity : ComponentActivity() {
             for (button in listOf(saveAction, undoAction, redoAction)) {
                 addView(button, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(6) })
             }
-            val keys = listOf("oluştur", "ise", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
+            val keys = listOf("oluştur", "Fiil", "ile", ">>", "ise", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
             for (key in keys) {
                 addView(action(key, Palette.text, Palette.raised, horizontalPadding = 11,
                     radius = 18, outline = Palette.border) {
@@ -616,6 +617,11 @@ class MainActivity : ComponentActivity() {
     private fun newProject() = nameDialog("Yeni Proje", "Proje adı") { name ->
         leaveCurrent()
         switchWorkspace(store.createProject(name))
+    }
+
+    private fun newDemoProject() = nameDialog("NSDemo Örneği", "Proje adı", initial = "NSDemo") { name ->
+        leaveCurrent()
+        switchWorkspace(store.createProject(name, nsDemoSource))
     }
 
     private fun createItem(directory: Boolean) = safely {

@@ -10,21 +10,13 @@ Proje ZIP'leri manifesti kökte taşır. İçeri aktaran katman boş dizinler ve
 
 `Derle` manifestin `entry` ve isteğe bağlı `table` yollarını kullanır. `▶ Run` aynı derleme yolundan geçer. APK'da C11 bulunduğunda üretilen bytecode, eski yapıt değiştirilmeden önce ABI doğrulayıcıdan geçer. Gezgin 16 MiB sınırı içindeki bir `.app` dosyasını doğrudan çalıştırabilir. Hazır `.nbl` paketleri çalışma zamanı bağlantısına sunulur.
 
-Bu mobil profil tek kaynak dosyasında skalerler, liste/indis ve temel işlemler, saf veri, canlı nesne ve alt alan, yerel ve iç fiil, koşul, tekrar ve `tut` için ABI 1.1 üretir. Gösterilen biçimler mobil profilin desteklenen girişleridir.
+Bu mobil profil tek kaynak dosyasında skalerler, liste/indis ve temel işlemler, saf veri, canlı nesne ve alt alan, yerel ve iç fiil, koşul, tekrar ve `tut` için ABI 1.1 üretir. Bu örnek iki derleyicide de çalışır.
 
 ~~~nopenscript
-oluştur |Hedef|.
-oluştur |Nesne|: {
-    oluştur |Sayı|: 3.
-    fiil oluştur |Oku|: () { bu'daki Sayı'in değeri tut. }
-    fiil oluştur |Aktar|: Hedef { 21 tut. }
+oluştur |Kutu|: {
+    oluştur |Puan|: 3.
 }
-oluştur |Kare|: Tam Sayı n { (n * n) tut. }
-Sonuc: Kare(4).
-Konsol'a Sonuc sayıyazdır.
-Nesne'den Aktar(Hedef'e) tut.
-yazdır(yazıyaçevir(17)).
-satıroku() tut.
+(Kutu'daki Puan'ın değeri + 4) tut.
 ~~~
 
 Yerel üretici kanonik C# derleyicisinin bütün dil ve modül kapsamını taşımıyor. Çok dosyalı kaynak derleme, kullanıcı tanımlı dış sağlayıcı bildirimi, tüm bağlamsal sözcük çözümlemeleri ve kanonik tanı eşdeğerliği açık. Destek dışı sözdizimi kaynak satırında hata verir.

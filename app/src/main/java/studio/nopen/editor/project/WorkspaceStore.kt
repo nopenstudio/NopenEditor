@@ -186,7 +186,7 @@ internal class WorkspaceStore(private val context: Context) {
             root.createFile("nopen.nst").writeText(initialTable, "")
             val src = root.createDirectory("src")
             src.createFile("main.ns").writeText(
-                initialSource ?: "// ${manifest.name}\n\"Merhaba, Nopen!\" tut.\n// Girdi denemesi için: satıroku().", "",
+                initialSource ?: "// ${manifest.name}\n\"Merhaba, Nopen!\" tut.\n// Girdi denemesi için: satıroku.", "",
             )
             listOf("libs", "assets", "build").forEach { root.createDirectory(it) }
             Files.move(staging.toPath(), File(projects, name).toPath())

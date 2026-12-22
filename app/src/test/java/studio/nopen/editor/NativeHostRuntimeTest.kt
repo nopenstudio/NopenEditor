@@ -7,6 +7,7 @@ import studio.nopen.editor.compiler.MobileCompiler
 import studio.nopen.editor.compiler.lessons
 import java.io.File
 import java.nio.file.Files
+import studio.nopen.editor.project.nsDemoSource
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NativeCalls
 import studio.nopen.editor.runtime.NativeCallbacks
@@ -22,25 +23,30 @@ class NativeHostRuntimeTest {
         assertTrue(NativeCalls.available)
         val events = Events()
         val source = """
-            oluştur |Hedef|.
+            oluştur |Hedef|: {
+                Fiil oluştur |Oku|: { 8 tut. }
+            }
             oluştur |Kutu|: {
                 oluştur |Değer|: 3.
-                fiil oluştur |Oku|: () { bu'daki Değer'in değeri tut. }
+                Fiil oluştur |Oku|: { bu'daki Değer'in değeri tut. }
                 fiil oluştur |Aktar|: Hedef { 21 tut. }
             }
             oluştur |Kare|: Tam Sayı n { (n * n) tut. }
-            Sonuc: Kare(4).
-            Konsol'a Sonuc sayıyazdır.
-            Kutu'dan Oku() tut.
-            Kutu'dan Aktar(Hedef'e) tut.
-            yazdır(yazıyaçevir(17)).
+            Sonuc: 4 >> Kare.
+            Sonuc >> sayıyazdır.
+            >> Kutu'daki Oku tut.
+            Hedef >> Kutu'daki Aktar tut.
+            >> Hedef'teki Oku tut.
+            17 >> yazıyaçevir >> yazdır.
             [[10, 20], [30, 40]]_2,1_ tut.
             Kutu'daki Değer'in değeri tut.
-            yazdır("İstanbul").
-            satıroku() tut.
+            "İstanbul" >> yazdır.
+            >> satıroku tut.
             0 ise tekrarla.
         """.trimIndent()
-        NativeNopenRuntime().start(request(source), events).use { session ->
+        val (app, libraries) = compileCanonical(source, "")
+        NativeNopenRuntime().start(NopenRuntimeBridge.Request("io", "main.ns", "",
+            bytecode = app, libraries = libraries), events).use { session ->
             val waiting = events.waiting.poll(3, TimeUnit.SECONDS)
             assertTrue(events.lines.toString(), waiting == true)
             session.submitInput("Çığ")
@@ -50,6 +56,7 @@ class NativeHostRuntimeTest {
             assertTrue(lines.toString(), lines.any { it.contains("16") })
             assertTrue(lines.toString(), lines.any { it.contains("İstanbul") })
             assertTrue(lines.toString(), lines.any { it.contains("21") })
+            assertTrue(lines.toString(), "8" in lines)
             assertTrue(lines.toString(), lines.any { it.contains("17") })
             assertTrue(lines.toString(), lines.any { it.contains("30") })
             assertTrue(lines.toString(), lines.any { it.contains("Çığ") && !it.startsWith("›") })
@@ -68,12 +75,12 @@ class NativeHostRuntimeTest {
                     session.submitInput(it)
                 }
                 assertEquals("${lesson.title}: ${events.lines}", Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
-                assertTrue("${lesson.title}: ${events.lines}", events.lines.any {
-                    it.text.trim() == lesson.expected && it.kind == ConsoleLine.Kind.OUTPUT
-                })
+                assertEquals(lesson.title, lesson.expected.lines(), events.lines.filter {
+                    it.kind == ConsoleLine.Kind.OUTPUT
+                }.map { it.text.trim() })
             }
         }
-        val (app, libraries) = compileCanonical("İki Kat(4) tut.", "",
+        val (app, libraries) = compileCanonical("4 >> İki Kat tut.", "",
             "oluştur |İki Kat|: Tam Sayı n { (n * 2) tut. }")
         assertEquals(1, libraries.size)
         val events = Events()
@@ -83,6 +90,63 @@ class NativeHostRuntimeTest {
             assertTrue(events.lines.any { line -> line.text.trim() == "8" })
         }
     }
+
+    @Test fun demoRunsWithCanonicalCompiler() {
+        val (app, _) = compileCanonical(nsDemoSource, "")
+        assertOutput(app, listOf("5", "on", "42", "Merhaba, Nopen!", "Ekran hazır."))
+    }
+
+    @Test fun callContractMatchesPinnedCliAndRunsInC11() {
+        val top = "oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }\n"
+        for (operator in listOf("ile", ">>")) {
+            assertOutput(compareWithCli(top + "30, 12 $operator Topla tut.")!!, listOf("42"))
+        }
+        compareWithCli(top + "Topla(30, 12).", "E_PARSE")
+        compareWithCli("oluştur |Ekran|: { Genişlik: 800. }\nEkran.", "E_NOT_CALLABLE")
+        val greeting = "Fiil oluştur |Selamla|: { \"Merhaba!\" >> yazdır. }\nSelamla."
+        assertOutput(compareWithCli(greeting)!!, listOf("Merhaba!"))
+    }
+
+    private fun assertOutput(app: ByteArray, expected: List<String>) {
+        val events = Events()
+        NativeNopenRuntime().start(NopenRuntimeBridge.Request("contract", "main.ns", "", bytecode = app), events).use {
+            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
+            assertEquals(expected, events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() })
+        }
+    }
+
+    private fun compareWithCli(source: String, diagnostic: String? = null): ByteArray? =
+        withProject(source, "") { folder ->
+            val stdout = File(folder, "cli-output.txt")
+            val stderr = File(folder, "cli-error.txt")
+            val cli = ProcessBuilder(
+                checkNotNull(System.getProperty("nopen.host.dotnet")),
+                checkNotNull(System.getProperty("nopen.host.cli")),
+                "build", folder.path,
+            ).directory(folder).redirectOutput(stdout).redirectError(stderr).start()
+            if (!cli.waitFor(30, TimeUnit.SECONDS)) {
+                cli.destroyForcibly()
+                fail("CLI derlemesi zaman aşımına uğradı.")
+            }
+            val cliDiagnostics = stderr.readText().trim()
+            val out = File(folder, "build/merhaba.app")
+            val expectedStatus = if (diagnostic == null) 0 else 1
+            assertEquals(cliDiagnostics, expectedStatus, cli.exitValue())
+            val cliBytes = if (diagnostic == null) out.readBytes().also { assertTrue(out.delete()) } else {
+                assertFalse(out.exists())
+                null
+            }
+            val (status, editorDiagnostics) = compileInPlace(folder)
+            assertEquals(editorDiagnostics, expectedStatus, status)
+            if (diagnostic == null) {
+                out.readBytes().also { assertArrayEquals(cliBytes, it) }
+            } else {
+                assertTrue(editorDiagnostics, editorDiagnostics.contains(diagnostic))
+                assertEquals(cliDiagnostics, editorDiagnostics.trim())
+                assertFalse(out.exists())
+                null
+            }
+        }
 
     @Test fun canonicalCompilerHandlesUnicodeNormalizationAndTableDiagnostics() {
         compileCanonical("Puan: 3. I\u0307sim: Puan. İsim tut.", "")
@@ -107,7 +171,21 @@ class NativeHostRuntimeTest {
     }
 
     private fun compileCanonical(source: String, table: String, library: String? = null,
-        allowConsole: Boolean = false): Pair<ByteArray, List<ByteArray>> {
+        allowConsole: Boolean = false): Pair<ByteArray, List<ByteArray>> = withProject(source, table, library, allowConsole) { folder ->
+        val (status, diagnostics) = compileInPlace(folder)
+        check(status == 0) { diagnostics.ifEmpty { "Compiler status $status" } }
+        val output = File(folder, "build").listFiles().orEmpty()
+        output.single { it.extension == "app" }.readBytes() to
+            output.filter { it.extension == "nbl" }.map(File::readBytes)
+    }
+
+    private fun compileInPlace(folder: File): Pair<Int, String> {
+        val status = CanonicalCompilerCalls.compile(folder.path.toByteArray(Charsets.UTF_8))
+        return status to File(folder, "diagnostics.txt").takeIf(File::isFile)?.readText().orEmpty()
+    }
+
+    private fun <T> withProject(source: String, table: String, library: String? = null,
+        allowConsole: Boolean = false, test: (File) -> T): T {
         val folder = Files.createTempDirectory("nopen-canonical-host-").toFile()
         try {
             val policies = if (allowConsole) """["sys:konsol:7"]""" else "[]"
@@ -122,11 +200,7 @@ class NativeHostRuntimeTest {
             val fixture = File(folder, "Runtime/fixtures/std_native.npm2")
             checkNotNull(fixture.parentFile).mkdirs()
             File(checkNotNull(System.getProperty("nopen.host.fixture"))).copyTo(fixture)
-            val status = CanonicalCompilerCalls.compile(folder.path.toByteArray(Charsets.UTF_8))
-            check(status == 0) { File(folder, "diagnostics.txt").takeIf { it.isFile }?.readText() ?: "Compiler status $status" }
-            val output = File(folder, "build").listFiles().orEmpty()
-            return output.single { it.extension == "app" }.readBytes() to
-                output.filter { it.extension == "nbl" }.map(File::readBytes)
+            return test(folder)
         } finally {
             folder.deleteRecursively()
         }
