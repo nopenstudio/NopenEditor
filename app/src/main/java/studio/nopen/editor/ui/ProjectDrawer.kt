@@ -28,6 +28,7 @@ internal class ProjectDrawer(
     private val onSettings: () -> Unit,
     private val onManage: (String) -> Unit,
     private val onBuild: () -> Unit,
+    private val onRuntime: () -> Unit,
     private val onArchive: () -> Unit,
 ) : LinearLayout(context) {
     private enum class Page(val title: String) { PROJECT("Projem"), DIRECTORIES("Dizinler"), TOOLS("Araçlar") }
@@ -256,6 +257,7 @@ internal class ProjectDrawer(
     private fun showTools(active: Workspace) {
         body.addView(context.action("Proje ayarları", Palette.text, Palette.raised, outline = Palette.border, onClick = onSettings))
         body.addView(context.action("Derle", Palette.text, Palette.raised, outline = Palette.border, onClick = onBuild))
+        body.addView(context.action("Derle ve Runtime’da Aç", Palette.text, Palette.raised, outline = Palette.border, onClick = onRuntime))
         body.addView(context.action("Dışa Aktar / İçe Aktar", outline = Palette.border, onClick = onArchive))
         showDrafts(active)
         if (active.availableRoot == null) return

@@ -1,6 +1,7 @@
 package studio.nopen.editor
 
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.graphics.Typeface
 import android.os.Bundle
@@ -22,6 +23,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
@@ -29,14 +31,19 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import org.json.JSONObject
+import studio.nopen.editor.compiler.CanonicalCompiler
+import studio.nopen.editor.compiler.CanonicalCompilerCalls
 import studio.nopen.editor.compiler.OperatorTable
+import studio.nopen.editor.project.artifactLibraries
+import studio.nopen.editor.project.projectAppPath
+import studio.nopen.editor.runtime.RuntimeLink
+import studio.nopen.editor.ui.LessonGuide
 import studio.nopen.editor.project.ArchiveDelivery
 import studio.nopen.editor.project.ProjectArchive
 import studio.nopen.editor.project.ProjectCompileError
 import studio.nopen.editor.project.buildInputs
 import studio.nopen.editor.project.buildProject
 import studio.nopen.editor.project.copyBounded
-import studio.nopen.editor.project.libraryBytes
 import studio.nopen.editor.project.projectAppName
 import studio.nopen.editor.project.portableProjectName
 import studio.nopen.editor.project.readBinary
@@ -53,6 +60,7 @@ import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceStore
 import studio.nopen.editor.project.isWorkspaceName
+import studio.nopen.editor.project.nsDemoSource
 import studio.nopen.editor.runtime.LocalNopenRuntime
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.ui.Palette
@@ -231,8 +239,8 @@ class MainActivity : ComponentActivity() {
             drawer.visibility = if (insets.isVisible(WindowInsetsCompat.Type.ime())) View.GONE else View.VISIBLE
             insets
         }
-        center = ProjectCenter(this, ::newProject, { openTree.launch(null) }, ::showAppSettings,
-            ::chooseZip, { archiveMenu(it) }) {
+        center = ProjectCenter(this, ::newProject, ::newDemoProject, { openTree.launch(null) }, ::showAppSettings,
+            ::chooseZip, ::showLessons, ::openRuntime, { archiveMenu(it) }) {
             safely { switchWorkspace(it) }
         }
         root.addView(center, FrameLayout.LayoutParams(-1, -1))
@@ -242,15 +250,23 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(editorScreen, FrameLayout.LayoutParams(-1, -1))
         val runtime = if (NativeCalls.available) NativeNopenRuntime() else LocalNopenRuntime()
-        runScreen = RunScreen(this, runtime, ::returnToCode) { path, line ->
+        runScreen = RunScreen(this, runtime, ::returnToCode, onJump = { path, line ->
             val location = path ?: runPath
             returnToCode()
             if (location != null) safely {
-                if (location.endsWith(".nst", ignoreCase = true)) active?.let { rawTables.add(it.id to location) }
-                openFile(location)
+                val workspace = active ?: return@safely
+                val target = if ('/' !in location && workspace.resolve(location) == null) {
+                    val manifest = workspace.manifest()
+                    val entry = manifest?.entry?.takeIf { it.substringAfterLast('/') == location }
+                    val library = manifest?.libsDir?.let { if (it == ".") location else "$it/$location" }
+                        ?.takeIf { workspace.resolve(it) != null }
+                    entry ?: library ?: location
+                } else location
+                if (target.endsWith(".nst", ignoreCase = true)) rawTables.add(workspace.id to target)
+                openFile(target)
                 editor.jumpToLine(line)
             }
-        }.apply { visibility = View.GONE }
+        }).apply { visibility = View.GONE }
         root.addView(runScreen, FrameLayout.LayoutParams(-1, -1))
 
         workspaceTitle = label(size = 17f).apply {
@@ -323,7 +339,7 @@ class MainActivity : ComponentActivity() {
             for (button in listOf(saveAction, undoAction, redoAction)) {
                 addView(button, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(6) })
             }
-            val keys = listOf("oluştur", "ise", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
+            val keys = listOf("oluştur", "Fiil", "ile", ">>", "ise", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
             for (key in keys) {
                 addView(action(key, Palette.text, Palette.raised, horizontalPadding = 11,
                     radius = 18, outline = Palette.border) {
@@ -339,7 +355,7 @@ class MainActivity : ComponentActivity() {
         drawer = ProjectDrawer(
             this, ::newProject, { openTree.launch(null) }, { safely { switchWorkspace(it) } },
             { safely { openFile(it) } }, { createItem(directory = false) }, { createItem(directory = true) },
-            ::projectSettings, ::manageNode, { requestBuild(false) }, { active?.let(::archiveMenu) },
+            ::projectSettings, ::manageNode, { requestBuild(false) }, { requestBuild(false, true) }, { active?.let(::archiveMenu) },
         )
         editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(73)))
         editorScreen.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
@@ -603,6 +619,11 @@ class MainActivity : ComponentActivity() {
         switchWorkspace(store.createProject(name))
     }
 
+    private fun newDemoProject() = nameDialog("NSDemo Örneği", "Proje adı", initial = "NSDemo") { name ->
+        leaveCurrent()
+        switchWorkspace(store.createProject(name, nsDemoSource))
+    }
+
     private fun createItem(directory: Boolean) = safely {
         val workspace = active ?: return@safely
         val location = workspace.selectedDirectory
@@ -664,6 +685,11 @@ class MainActivity : ComponentActivity() {
             isChecked = workspace.showGameControls
         }
         fields.addView(controls)
+        val consolePermission = CheckBox(this).apply {
+            setText(R.string.project_console_permission)
+            isChecked = workspace.allowConsole
+        }
+        fields.addView(consolePermission)
         val dialog = AlertDialog.Builder(this).setTitle("Proje ayarları").setView(fields)
             .setNegativeButton("Kapat", null).setPositiveButton("Kaydet", null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
@@ -682,6 +708,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 workspace.showGameControls = controls.isChecked
+                workspace.allowConsole = consolePermission.isChecked
                 store.persist(workspaces.values, active)
                 if (center.isVisible) showProjectCenter() else refreshEditor()
                 dialog.dismiss()
@@ -691,7 +718,8 @@ class MainActivity : ComponentActivity() {
 
     private fun showAppSettings() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        val text = listOfNotNull(getString(R.string.app_version, version), lastWarning, projectWarning).distinct().joinToString("\n\n")
+        val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript derleyicisi" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
+        val text = listOfNotNull(getString(R.string.app_version, version), compiler, lastWarning, projectWarning).distinct().joinToString("\n\n")
         AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text).setPositiveButton("Kapat", null).apply {
             if (active != null) setNeutralButton("Proje ayarları") { _, _ -> projectSettings() }
         }.show().setOnDismissListener {
@@ -767,7 +795,7 @@ class MainActivity : ComponentActivity() {
         runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, source, file?.dirty == true), workspace.showGameControls)
     }
 
-    private fun requestBuild(run: Boolean) = safely {
+    private fun requestBuild(run: Boolean, handoff: Boolean = false) = safely {
         val workspace = active ?: return@safely
         if (building) return@safely
         leaveCurrent()
@@ -779,9 +807,11 @@ class MainActivity : ComponentActivity() {
         }
         building = true
         runButton.isEnabled = false
-        Toast.makeText(this, "Derleniyor…", Toast.LENGTH_SHORT).show()
+        val canonical = if (CanonicalCompilerCalls.available) CanonicalCompiler(this) else null
+        val backend = if (canonical == null) "Mobil derleyici · sınırlı kapsam" else "NopenScript derleyicisi"
+        Toast.makeText(this, "$backend · Derleniyor…", Toast.LENGTH_SHORT).show()
         io.execute {
-            val result = runCatching { buildProject(input) }
+            val result = runCatching { buildProject(input, canonical?.let { it::compile }) }
             main.post {
                 if (isDestroyed) return@post
                 building = false
@@ -790,11 +820,14 @@ class MainActivity : ComponentActivity() {
                     workspace.markEdited()
                     safely { store.persist(workspaces.values, active) }
                     if (active === workspace && editorScreen.isVisible) drawer.update(workspace, workspaces.values)
-                    if (run && active === workspace && editorScreen.isVisible &&
+                    if (handoff && active === workspace && editorScreen.isVisible &&
+                        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        sendToRuntime(artifact.path.substringAfterLast('/'), artifact.bytes, artifact.libraries)
+                    } else if (run && active === workspace && editorScreen.isVisible &&
                         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                         displayRun(artifact.entry)
                         runScreen.start(NopenRuntimeBridge.Request(workspace.id, artifact.entry, "", bytecode = artifact.bytes,
-                            libraries = artifact.libraries), workspace.showGameControls)
+                            libraries = artifact.libraries, allowConsole = workspace.allowConsole), workspace.showGameControls)
                     } else Toast.makeText(this, artifact.path, Toast.LENGTH_LONG).show()
                 }, onFailure = {
                     if (it is ProjectCompileError && active === workspace && editorScreen.isVisible) showBuildError(it)
@@ -807,12 +840,55 @@ class MainActivity : ComponentActivity() {
     private fun launchApp(workspace: Workspace, path: String) {
         check(NativeCalls.available) { "Bu pakette C11 NDK çalışma zamanı bulunmuyor." }
         val node = workspace.resolve(path)?.takeUnless { it.isDirectory } ?: error("Derlenmiş dosya bulunamadı.")
-        val root = workspace.root
-        performIo({ node.readBinary() to root.libraryBytes() }) { (bytes, libraries) ->
+        performIo({ node.readBinary().let { bytes -> bytes to workspace.artifactLibraries(path, bytes) } }) { (bytes, libraries) ->
             if (active === workspace && editorScreen.isVisible) {
                 displayRun(path)
-                runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, "", bytecode = bytes, libraries = libraries),
+                runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, "", bytecode = bytes, libraries = libraries, allowConsole = workspace.allowConsole),
                     workspace.showGameControls)
+            }
+        }
+    }
+
+    private fun showLessons() {
+        LessonGuide(this) { index, lesson ->
+            val title = "NopenScript Ders ${index + 1}"
+            safely {
+                val progress = getSharedPreferences("lessons", MODE_PRIVATE)
+                val key = "project-$index"
+                val existing = workspaces[progress.getString(key, null)]
+                val practice = existing ?: run {
+                    val names = sequenceOf(title) + generateSequence(2) { it + 1 }.map { "$title ($it)" }
+                    val name = names.first { "local:$it" !in workspaces }
+                    store.createProject(name, lesson.source + "\n", lesson.table).also {
+                        progress.edit { putString(key, it.id) }
+                    }
+                }
+                switchWorkspace(practice)
+            }
+        }.show()
+    }
+
+    private fun openRuntime() {
+        try {
+            startActivity(RuntimeLink.runtime())
+        } catch (_: ActivityNotFoundException) {
+            reportFailure(IOException("Nopen Runtime bu cihazda kurulu değil."))
+        }
+    }
+
+    private fun openArtifactInRuntime(workspace: Workspace, path: String) = safely {
+        val node = workspace.resolve(path)?.takeUnless { it.isDirectory } ?: error("Derlenmiş dosya bulunamadı.")
+        performIo({ node.readBinary().let { it to workspace.artifactLibraries(path, it) } }) { (bytes, libraries) ->
+            sendToRuntime(node.name, bytes, libraries)
+        }
+    }
+
+    private fun sendToRuntime(name: String, bytes: ByteArray, libraries: List<ByteArray>) {
+        performIo({ delivery.forRuntime(name, bytes, libraries) }) { intent ->
+            try {
+                startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                reportFailure(IOException("Nopen Runtime bu cihazda kurulu değil."))
             }
         }
     }
@@ -833,7 +909,11 @@ class MainActivity : ComponentActivity() {
         val workspace = active ?: return@safely
         val node = workspace.resolve(path) ?: error("Öğe bulunamadı.")
         val menu = mutableListOf<Pair<String, () -> Unit>>()
-        if (!node.isDirectory) menu.add((if (node.name.endsWith(".app")) "Çalıştır" else "Aç") to { safely { openFile(path) } })
+        if (!node.isDirectory) {
+            val app = node.name.endsWith(".app", ignoreCase = true)
+            menu.add((if (app) "Çalıştır" else "Aç") to { safely { openFile(path) } })
+            if (app) menu.add("Runtime’da aç" to { openArtifactInRuntime(workspace, path) })
+        }
         if (node.canRename) menu.add("Yeniden adlandır" to {
             nameDialog("Yeniden adlandır", "Ad", initial = node.name) { name ->
                 changeNode(workspace, path, name)
@@ -878,10 +958,14 @@ class MainActivity : ComponentActivity() {
     private fun chooseZip() = importZip.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
 
     private fun archiveMenu(workspace: Workspace) {
-        val captions = arrayOf("Projeyi Dışa Aktar (.zip)", "Derlenmiş .app Dışa Aktar", "ZIP'ten Proje İçe Aktar")
+        val captions = arrayOf("Projeyi Dışa Aktar (.zip)", "Derlenmiş .app Dışa Aktar", "ZIP'ten Proje İçe Aktar", "Derlenmiş .app’i Runtime’da aç")
         AlertDialog.Builder(this).setTitle(workspace.displayName).setItems(captions) { _, selected ->
             safely {
-                if (selected == 2) chooseZip() else prepareExport(workspace, zip = selected == 0)
+                when (selected) {
+                    2 -> chooseZip()
+                    3 -> openArtifactInRuntime(workspace, projectAppPath(workspace.manifest() ?: error("Proje manifesti bulunamadı.")))
+                    else -> prepareExport(workspace, zip = selected == 0)
+                }
             }
         }.show()
     }
@@ -893,7 +977,7 @@ class MainActivity : ComponentActivity() {
         val name = if (zip) portableProjectName(manifest?.name ?: workspace.displayName) + ".zip"
         else projectAppName(manifest ?: error("Proje manifesti bulunamadı."))
         val asset = if (zip) null else {
-            workspace.resolve("build/$name") ?: error("Derlenmiş .app dosyası bulunamadı.")
+            workspace.resolve(projectAppPath(requireNotNull(manifest))) ?: error("Derlenmiş .app dosyası bulunamadı.")
         }
         val drafts = if (zip) workspace.archiveDrafts() else emptyMap()
         performIo({

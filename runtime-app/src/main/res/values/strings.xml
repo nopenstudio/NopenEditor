@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Nopen Runtime</string>
+    <string name="runtime_console_permission">Konsol API iznini aç</string>
+</resources>

@@ -19,9 +19,12 @@ import studio.nopen.editor.project.Workspace
 internal class ProjectCenter(
     context: Context,
     onNewProject: () -> Unit,
+    onDemo: () -> Unit,
     onOpenFolder: () -> Unit,
     onSettings: () -> Unit,
     onImport: () -> Unit,
+    onLessons: () -> Unit,
+    onRuntime: () -> Unit,
     private val onProjectMenu: (Workspace) -> Unit,
     private val onOpenProject: (Workspace) -> Unit,
 ) : LinearLayout(context) {
@@ -74,6 +77,12 @@ internal class ProjectCenter(
                 })
                 addView(context.action("ZIP'ten Proje İçe Aktar", outline = Palette.border, onClick = onImport),
                     LayoutParams(MATCH_PARENT, context.dp(48)).apply { topMargin = context.dp(10) })
+                addView(context.action("Adım Adım NopenScript", background = Palette.panel,
+                    outline = Palette.border, onClick = onLessons),
+                    LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                addView(context.action("NSDemo Örneği", outline = Palette.border, onClick = onDemo),
+                    LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD
                     ViewCompat.setAccessibilityHeading(this, true)

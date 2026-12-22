@@ -26,7 +26,7 @@ set_property(TARGET nopen_runtime PROPERTY SOURCES "${sources};${CMAKE_CURRENT_B
 
 add_library(nopen_jni SHARED nopen_jni.c)
 target_compile_options(nopen_jni PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(nopen_jni PRIVATE nopen_runtime)
+target_link_libraries(nopen_jni PRIVATE nopen_runtime ${CMAKE_DL_LIBS})
 if(NOT ANDROID)
     find_package(JNI REQUIRED)
     target_include_directories(nopen_jni PRIVATE ${JNI_INCLUDE_DIRS})

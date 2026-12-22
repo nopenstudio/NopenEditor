@@ -2,14 +2,13 @@ package studio.nopen.editor.runtime
 
 import android.view.Surface
 import androidx.annotation.Keep
-import studio.nopen.editor.compiler.AppSourceMap
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 @Keep
-internal object NativeCalls {
+object NativeCalls {
     val available = try {
         System.loadLibrary("nopen_jni")
         true
@@ -20,18 +19,19 @@ internal object NativeCalls {
     external fun create(callbacks: NativeCallbacks): Long
     external fun load(handle: Long, app: ByteArray, libraries: Array<ByteArray>): Boolean
     external fun execute(handle: Long): Boolean
+    external fun allowConsole(handle: Long): Boolean
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
 }
 
 @Keep
-internal interface NativeCallbacks {
+interface NativeCallbacks {
     fun output(bytes: ByteArray)
     fun input(capacity: Int): ByteArray
     fun error(status: Int, function: Int, pc: Int, message: ByteArray)
 }
 
-internal class NativeNopenRuntime : NopenRuntimeBridge {
+class NativeNopenRuntime : NopenRuntimeBridge {
     override val backendName = "NopenScript C11 · ABI 1.1"
 
     override fun start(request: NopenRuntimeBridge.Request, listener: NopenRuntimeBridge.Listener): NopenRuntimeBridge.Session =
@@ -69,7 +69,8 @@ internal class NativeNopenRuntime : NopenRuntimeBridge {
                     if (stopped) return
                     handle = runtime
                 }
-                val ready = NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
+                val allowed = !request.allowConsole || NativeCalls.allowConsole(runtime)
+                val ready = allowed && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
                 if (!ready) {
                     phase(Phase.VALIDATION_ERROR)
                 } else {

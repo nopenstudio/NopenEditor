@@ -7,7 +7,7 @@ internal fun canonicalName(text: String): String =
     Normalizer.normalize(Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.forLanguageTag("tr")), Normalizer.Form.NFC)
 
 internal object OperatorTable {
-    val operators = listOf("oluştur", "fiil", "sil", "ise", "tekrarla", "tut", "değil", "Doğru", "Yanlış")
+    val operators = listOf("oluştur", "fiil", "sil", "ise", "tekrarla", "tut", "değil", "ile", "bu", "Doğru", "Yanlış")
     const val DUPLICATE = "İki aynı operatör adı bulunamaz"
     private val canonical = operators.associateBy(::canonicalName)
 
@@ -32,7 +32,7 @@ internal object OperatorTable {
             val error = when {
                 !valid(it.operator) || !valid(it.binding) -> "Operatör ve bağlayıcı tek kelime olmalı. Boşluk ve kesme işareti kullanılamaz."
                 canonicalName(it.operator) !in canonical -> "Kanonik operatör desteklenmiyor."
-                binding in canonical || counts.getValue(binding) > 1 || binding in reserved -> DUPLICATE
+                binding in canonical || counts.getValue(binding) > 1 -> DUPLICATE
                 else -> null
             }
             it.copy(error = error)
@@ -43,6 +43,5 @@ internal object OperatorTable {
         text.none { it.isWhitespace() || it.isISOControl() || it == '\'' || it == '’' || it == '#' } &&
         identifier.matches(text)
 
-    private val identifier = Regex("[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*")
-    private val reserved = setOf("ile", "bu", "yazdır", "sayıyazdır", "yazıyaçevir", "satıroku").map(::canonicalName).toSet()
+    private val identifier = Regex("[\\p{L}][\\p{L}\\p{M}\\p{Nd}]*")
 }

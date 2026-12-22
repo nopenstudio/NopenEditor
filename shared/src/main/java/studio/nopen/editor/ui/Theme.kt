@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal object Palette {
+object Palette {
     val background = 0xFF0B0B0D.toInt()
     val panel = 0xFF15151A.toInt()
     val raised = 0xFF1C1C23.toInt()
@@ -31,18 +31,18 @@ internal object Palette {
     val syntaxSuffix = 0xFFC6A4E0.toInt()
 }
 
-internal fun Context.indicator(selected: Boolean) = View(this).apply {
+fun Context.indicator(selected: Boolean) = View(this).apply {
     setBackgroundColor(if (selected) Palette.accent else Color.TRANSPARENT)
 }
 
-internal fun Context.dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
-internal fun Context.dp(value: Int) = dp(value.toFloat())
+fun Context.dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
+fun Context.dp(value: Int) = dp(value.toFloat())
 
-internal fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-internal fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-internal fun Context.rule() = View(this).apply { setBackgroundColor(Palette.border) }
+fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+fun Context.rule() = View(this).apply { setBackgroundColor(Palette.border) }
 
-internal fun Context.label(text: CharSequence = "", size: Float = 14f, color: Int = Palette.text) =
+fun Context.label(text: CharSequence = "", size: Float = 14f, color: Int = Palette.text) =
     TextView(this).apply {
         this.text = text
         textSize = size
@@ -50,7 +50,7 @@ internal fun Context.label(text: CharSequence = "", size: Float = 14f, color: In
         gravity = Gravity.CENTER_VERTICAL
     }
 
-internal fun Context.action(
+fun Context.action(
     label: CharSequence,
     color: Int = Palette.text,
     background: Int = Color.TRANSPARENT,
@@ -73,24 +73,24 @@ internal fun Context.action(
     setOnClickListener { onClick() }
 }
 
-internal fun Context.ripple(color: Int, radius: Int, outline: Int? = null) = RippleDrawable(
+fun Context.ripple(color: Int, radius: Int, outline: Int? = null) = RippleDrawable(
     ColorStateList.valueOf(0x29F2F2F5),
     rounded(color, radius, outline),
     rounded(Color.WHITE, radius),
 )
 
-internal fun Context.rounded(color: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
+fun Context.rounded(color: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = dp(radius).toFloat()
     if (outline != null) setStroke(dp(1), outline)
 }
 
-internal fun Context.horizontal(child: View) = HorizontalScrollView(this).apply {
+fun Context.horizontal(child: View) = HorizontalScrollView(this).apply {
     isHorizontalScrollBarEnabled = false
     addView(child)
 }
 
-internal class ActionTextView(context: Context) : TextView(context) {
+class ActionTextView(context: Context) : TextView(context) {
     override fun getAccessibilityClassName(): CharSequence = android.widget.Button::class.java.name
 
     override fun performClick() = super.performClick()

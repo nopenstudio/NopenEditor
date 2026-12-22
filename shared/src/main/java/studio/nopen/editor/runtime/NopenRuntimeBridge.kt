@@ -14,6 +14,7 @@ interface NopenRuntimeBridge {
         val isDraft: Boolean = false,
         val bytecode: ByteArray? = null,
         val libraries: List<ByteArray> = emptyList(),
+        val allowConsole: Boolean = false,
     )
 
     val backendName: String

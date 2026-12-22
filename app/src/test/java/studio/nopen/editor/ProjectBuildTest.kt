@@ -6,6 +6,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import studio.nopen.editor.compiler.CanonicalOutput
+import studio.nopen.editor.project.artifactLibraries
 import studio.nopen.editor.project.ProjectCompileError
 import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.WorkspaceStore
@@ -32,9 +34,19 @@ class ProjectBuildTest {
         assertEquals("build/Yapım.app", result.path)
         assertArrayEquals(result.bytes, workspace.resolve(result.path)!!.readBinary())
         workspace.open("nopen.nst").apply { text = "tut emit\nise emit"; checkpoint() }
-        val failure = assertThrows(ProjectCompileError::class.java) { buildInputs(workspace) }
+        val failure = assertThrows(ProjectCompileError::class.java) { buildProject(buildInputs(workspace)) }
         assertEquals("nopen.nst", failure.path)
         assertArrayEquals(result.bytes, workspace.resolve(result.path)!!.readBinary())
+    }
+
+    @Test fun rebuildingSameAppSelectsNewLibraryGeneration() {
+        val workspace = WorkspaceStore(RuntimeEnvironment.getApplication()).createProject("Kitaplık")
+        val input = buildInputs(workspace)
+        val app = buildProject(input)
+        buildProject(input) { CanonicalOutput(app.bytes, mapOf("hesap.nbl" to byteArrayOf(1))) }
+        assertArrayEquals(byteArrayOf(1), workspace.artifactLibraries(app.path, app.bytes).single())
+        buildProject(input) { CanonicalOutput(app.bytes, mapOf("hesap.nbl" to byteArrayOf(2))) }
+        assertArrayEquals(byteArrayOf(2), workspace.artifactLibraries(app.path, app.bytes).single())
     }
 
     @Test fun renamesAndDeletesWithinProjectWithoutChangingOtherFiles() {
