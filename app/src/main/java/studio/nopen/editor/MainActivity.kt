@@ -35,6 +35,7 @@ import studio.nopen.editor.compiler.CanonicalCompiler
 import studio.nopen.editor.compiler.CanonicalCompilerCalls
 import studio.nopen.editor.compiler.OperatorTable
 import studio.nopen.editor.project.artifactLibraries
+import studio.nopen.editor.project.artifactWorkers
 import studio.nopen.editor.project.projectAppPath
 import studio.nopen.editor.runtime.RuntimeLink
 import studio.nopen.editor.ui.LessonGuide
@@ -811,23 +812,23 @@ class MainActivity : ComponentActivity() {
         val backend = if (canonical == null) "Mobil derleyici · sınırlı kapsam" else "NopenScript derleyicisi"
         Toast.makeText(this, "$backend · Derleniyor…", Toast.LENGTH_SHORT).show()
         io.execute {
-            val result = runCatching { buildProject(input, canonical?.let { it::compile }) }
+            val result = runCatching { buildProject(input, canonical?.let { it::compile }).let { it to if (run || handoff) workspace.artifactWorkers(it.path) else emptyMap() } }
             main.post {
                 if (isDestroyed) return@post
                 building = false
                 runButton.isEnabled = active != null
-                result.fold(onSuccess = { artifact ->
+                result.fold(onSuccess = { (artifact, workers) ->
                     workspace.markEdited()
                     safely { store.persist(workspaces.values, active) }
                     if (active === workspace && editorScreen.isVisible) drawer.update(workspace, workspaces.values)
                     if (handoff && active === workspace && editorScreen.isVisible &&
                         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        sendToRuntime(artifact.path.substringAfterLast('/'), artifact.bytes, artifact.libraries)
+                        sendToRuntime(artifact.path.substringAfterLast('/'), artifact.bytes, artifact.libraries, workers)
                     } else if (run && active === workspace && editorScreen.isVisible &&
                         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                         displayRun(artifact.entry)
                         runScreen.start(NopenRuntimeBridge.Request(workspace.id, artifact.entry, "", bytecode = artifact.bytes,
-                            libraries = artifact.libraries, allowConsole = workspace.allowConsole), workspace.showGameControls)
+                            libraries = artifact.libraries, workers = workers, allowConsole = workspace.allowConsole), workspace.showGameControls)
                     } else Toast.makeText(this, artifact.path, Toast.LENGTH_LONG).show()
                 }, onFailure = {
                     if (it is ProjectCompileError && active === workspace && editorScreen.isVisible) showBuildError(it)
@@ -840,10 +841,10 @@ class MainActivity : ComponentActivity() {
     private fun launchApp(workspace: Workspace, path: String) {
         check(NativeCalls.available) { "Bu pakette C11 NDK çalışma zamanı bulunmuyor." }
         val node = workspace.resolve(path)?.takeUnless { it.isDirectory } ?: error("Derlenmiş dosya bulunamadı.")
-        performIo({ node.readBinary().let { bytes -> bytes to workspace.artifactLibraries(path, bytes) } }) { (bytes, libraries) ->
+        performIo({ node.readBinary().let { bytes -> Triple(bytes, workspace.artifactLibraries(path, bytes), workspace.artifactWorkers(path)) } }) { (bytes, libraries, workers) ->
             if (active === workspace && editorScreen.isVisible) {
                 displayRun(path)
-                runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, "", bytecode = bytes, libraries = libraries, allowConsole = workspace.allowConsole),
+                runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, "", bytecode = bytes, libraries = libraries, workers = workers, allowConsole = workspace.allowConsole),
                     workspace.showGameControls)
             }
         }
@@ -878,13 +879,13 @@ class MainActivity : ComponentActivity() {
 
     private fun openArtifactInRuntime(workspace: Workspace, path: String) = safely {
         val node = workspace.resolve(path)?.takeUnless { it.isDirectory } ?: error("Derlenmiş dosya bulunamadı.")
-        performIo({ node.readBinary().let { it to workspace.artifactLibraries(path, it) } }) { (bytes, libraries) ->
-            sendToRuntime(node.name, bytes, libraries)
+        performIo({ node.readBinary().let { Triple(it, workspace.artifactLibraries(path, it), workspace.artifactWorkers(path)) } }) { (bytes, libraries, workers) ->
+            sendToRuntime(node.name, bytes, libraries, workers)
         }
     }
 
-    private fun sendToRuntime(name: String, bytes: ByteArray, libraries: List<ByteArray>) {
-        performIo({ delivery.forRuntime(name, bytes, libraries) }) { intent ->
+    private fun sendToRuntime(name: String, bytes: ByteArray, libraries: List<ByteArray>, workers: Map<String, ByteArray> = emptyMap()) {
+        performIo({ delivery.forRuntime(name, bytes, libraries, workers) }) { intent ->
             try {
                 startActivity(intent)
             } catch (_: ActivityNotFoundException) {

@@ -18,8 +18,8 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     if (withCanonical) {
@@ -42,6 +42,7 @@ android {
             if (runtimePath == null) test.filter.excludeTestsMatching("*.NativeHostRuntimeTest")
             else {
                 test.systemProperty("java.library.path", runtimePath)
+                test.systemProperty("nopen.host.sdk", canonical.get().dir("assets/api3").asFile.path)
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
                 providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
                 providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }

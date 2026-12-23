@@ -142,3 +142,17 @@ private fun WorkspaceNode.readLibraries(): List<ByteArray> {
         remaining -= bytes.size
     } }
 }
+
+/** Only precompiled siblings explicitly inside the selected workspace are workers. */
+internal fun Workspace.artifactWorkers(path: String): Map<String, ByteArray> {
+    val parent = path.substringBeforeLast('/', "")
+    val directory = if (parent.isEmpty()) root else resolve(parent) ?: throw IOException("Paket klasörü yok.")
+    val files = directory.children().filter { !it.isDirectory && it.name != path.substringAfterLast('/') && RuntimeLink.validWorkerName(it.name) }
+    if (files.size > 16 || files.map { it.name }.distinct().size != files.size) throw IOException("İşçi paketi sayısı veya adları geçersiz.")
+    var remaining = RuntimeLink.MAX_LIBRARY_BYTES
+    return files.associate { node ->
+        val bytes = node.readBinary(minOf(remaining, RuntimeLink.MAX_PACKAGE_BYTES))
+        remaining -= bytes.size
+        node.name to bytes
+    }
+}

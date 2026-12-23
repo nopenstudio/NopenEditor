@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ./scripts/sync-runtime.sh
+./scripts/sync-api.sh
 dotnet_bin="${DOTNET_BIN:-dotnet}"
 work="$PWD/app/build/canonical"
 upstream="$PWD/.nopenscript/Compiler"
@@ -62,7 +63,8 @@ if [[ "$(git -C "$unicode_checkout" rev-parse --verify HEAD 2>/dev/null || true)
     git -C "$unicode_checkout" checkout -q --detach FETCH_HEAD
 fi
 test "$(git -C "$unicode_checkout" rev-parse HEAD)" = "$unicode_revision"
-mkdir -p "$work/assets"
+mkdir -p "$work/assets/api3"
+python3 shared/src/main/cpp/nopenos/api/v3/sdk/generate.py "$work/assets/api3"
 cp "$unicode_checkout/LICENSE.md" "$work/assets/utf8proc-LICENSE.md"
 cp .nopenscript/Runtime/fixtures/std_native.npm2 "$work/assets/"
 build_unicode() {
@@ -88,7 +90,7 @@ if [[ "${1:-}" == "--host" ]]; then
     publish linux-x64
     exit
 fi
-ndk="${ANDROID_NDK_HOME:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/ndk/27.2.12479018}"
+ndk="${ANDROID_NDK_HOME:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/ndk/27.3.13750724}"
 llvm="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
 test -x "$llvm/bin/clang"
 export PATH="$llvm/bin:$PATH"

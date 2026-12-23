@@ -7,6 +7,10 @@ val runtimeRevision = file("src/main/cpp/upstream/.nopen-revision")
 val expectedRevision = rootProject.file("scripts/nopenscript-revision").readText().trim()
 val withRuntime = runtimeRevision.isFile
 if (withRuntime) {
+    val apiRevision = file("src/main/cpp/nopenos/.nopen-revision")
+    check(apiRevision.isFile && apiRevision.readText().trim() == rootProject.file("scripts/nopenos-revision").readText().trim()) {
+        "Run scripts/sync-api.sh to install the matching API 3 sources."
+    }
     check(runtimeRevision.readText().trim() == expectedRevision) {
         "Unexpected Nopen Runtime. Re-sync the pinned NopenScript sources."
     }
@@ -26,7 +30,7 @@ android {
         }
     }
     if (withRuntime) {
-        ndkVersion = "27.2.12479018"
+        ndkVersion = "27.3.13750724"
         externalNativeBuild.cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
