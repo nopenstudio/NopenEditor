@@ -41,6 +41,7 @@ android {
             val runtimePath = providers.environmentVariable("NOPEN_HOST_RUNTIME").orNull
             if (runtimePath == null) test.filter.excludeTestsMatching("*.NativeHostRuntimeTest")
             else {
+                test.inputs.files(fileTree(runtimePath) { include("**/*.so") }).withPropertyName("hostNativeLibraries")
                 test.systemProperty("java.library.path", runtimePath)
                 test.systemProperty("nopen.host.sdk", canonical.get().dir("assets/api3").asFile.path)
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
