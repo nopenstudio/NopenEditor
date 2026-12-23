@@ -15,13 +15,13 @@ Nopen Editor kaynak dosyalarını ve projeleri düzenler. Nopen Runtime, ABI 1.1
 ## Derleyici ve çalışma zamanı
 
 - İki bileşen de [sabitlenmiş NopenScript revizyonundan](../scripts/nopenscript-revision) üretilir. Derleyici, üst deponun C# proje derleme hattını kullanır ve Android için .NET 10 NativeAOT kütüphanesine dönüşür. Köprü, JSON için kaynak üretimi ve Unicode 15 NFC için sabitlenmiş utf8proc normalizasyonu kullanır.
-- İki APK, arm64-v8a ve x86_64 için aynı NDK C11 kütüphanesini kullanır. Gömülü konsol işlevleri etkindir. Kanonik sys:konsol izni varsayılan olarak kapalıdır ve kullanıcı tarafından açılabilir. Harici yerel eklentiler ve diğer ana makine izinleri yüklenmez. Nopen Engine görüntüleyicisi bağlı değildir.
+- İki APK, arm64-v8a ve x86_64 için aynı NDK C11 kütüphanesini kullanır. Gömülü konsol işlevleri etkindir. Kanonik sys:konsol izni varsayılan olarak kapalıdır ve kullanıcı tarafından açılabilir. Yerleşik NopenOS API 1/2A/3 kayıtlıdır; ayrıntılar [API 3](api3.md) belgesindedir. Harici yerel eklentiler yüklenmez. Nopen Engine görüntüleyicisi bağlı değildir.
 - Derlenmiş .nbl dosyaları .app yanında pakete ve bytecode özetine göre gruplanır. Runtime taranan klasördeki eşleşen kitaplıkları alır. Elle eklenmiş kitaplıklar için proje klasörünün standart libs dizini kullanılır. Editör uygulamalar arasında gerekli kitaplıkları aynı içerik izinleriyle iletir.
 - Kanonik derleyici hazırlanmadığında Editör sınırlı Kotlin derleyicisini kullanabilir. C11 kitaplığı bulunmuyorsa Runtime arayüzü açılır ve çalıştırmanın kullanılamadığı gösterilir.
 
 ## Derleme ve kontrol
 
-Java 17, Android API 35, NDK 27.2.12479018, CMake 3.22.1, .NET 10 SDK ve Linux derleme ortamı gerekir. Üst depoya erişmek için mevcut Git oturumu veya salt okunur NOPEN_RUNTIME_TOKEN kullanılabilir. DOTNET_BIN ile SDK yolu verilebilir.
+Java 17, Android API 35, NDK 27.3.13750724, CMake 3.22.1, .NET 10 SDK ve Linux derleme ortamı gerekir. Üst depoya erişmek için mevcut Git oturumu veya salt okunur NOPEN_RUNTIME_TOKEN kullanılabilir. DOTNET_BIN ile SDK yolu verilebilir.
 
     ./scripts/build-canonical-compiler.sh
     ./gradlew testDebugUnitTest lintDebug assembleDebug

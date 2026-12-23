@@ -18,6 +18,7 @@ object NativeCalls {
 
     external fun create(callbacks: NativeCallbacks): Long
     external fun load(handle: Long, app: ByteArray, libraries: Array<ByteArray>): Boolean
+    external fun addWorker(handle: Long, name: String, app: ByteArray): Boolean
     external fun execute(handle: Long): Boolean
     external fun allowConsole(handle: Long): Boolean
     external fun cancel(handle: Long)
@@ -70,7 +71,8 @@ class NativeNopenRuntime : NopenRuntimeBridge {
                     handle = runtime
                 }
                 val allowed = !request.allowConsole || NativeCalls.allowConsole(runtime)
-                val ready = allowed && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
+                val workersReady = request.workers.all { (name, app) -> NativeCalls.addWorker(runtime, name, app) }
+                val ready = allowed && workersReady && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
                 if (!ready) {
                     phase(Phase.VALIDATION_ERROR)
                 } else {

@@ -40,7 +40,7 @@ internal class ArchiveDelivery(private val context: Context) {
         if (!actual.contentEquals(reference)) throw IOException("Sağlayıcı kaydedilen dosyayı doğrulayamadı.")
     }
 
-    fun forRuntime(name: String, app: ByteArray, libraries: List<ByteArray>): Intent {
+    fun forRuntime(name: String, app: ByteArray, libraries: List<ByteArray>, workers: Map<String, ByteArray> = emptyMap()): Intent {
         require(app.size <= RuntimeLink.MAX_PACKAGE_BYTES)
         require(libraries.size <= RuntimeLink.MAX_LIBRARIES)
         val file = prepare(name) { it.writeBytes(app) }
@@ -52,7 +52,13 @@ internal class ArchiveDelivery(private val context: Context) {
                 val library = File(folder, "$index.nbl").apply { writeBytes(bytes) }
                 FileProvider.getUriForFile(context, "${context.packageName}.share", library)
             }
-            return RuntimeLink.open(appUri, libraryUris)
+            require(workers.size <= 16 && workers.values.sumOf { it.size.toLong() } <= RuntimeLink.MAX_LIBRARY_BYTES)
+            val workerUris = workers.mapValues { (workerName, bytes) ->
+                require(RuntimeLink.validWorkerName(workerName) && workerName != name && bytes.size <= RuntimeLink.MAX_PACKAGE_BYTES)
+                val worker = File(folder, workerName).apply { writeBytes(bytes) }
+                FileProvider.getUriForFile(context, "${context.packageName}.share", worker)
+            }
+            return RuntimeLink.open(appUri, libraryUris, workerUris)
         } catch (failure: Exception) {
             folder.deleteRecursively()
             throw failure

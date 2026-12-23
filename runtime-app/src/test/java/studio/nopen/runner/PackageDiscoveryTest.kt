@@ -27,10 +27,10 @@ class PackageDiscoveryTest {
     @Test fun scanFindsAppsAndLoadsOnlyMatchingGeneratedLibraries() {
         val context = RuntimeEnvironment.getApplication()
         val app = byteArrayOf(1)
-        val source = mapOf("game" to app, "index" to "c".repeat(64).toByteArray(), "current" to byteArrayOf(2), "other" to byteArrayOf(3), "manual" to byteArrayOf(4))
+        val source = mapOf("game" to app, "worker" to byteArrayOf(9), "index" to "c".repeat(64).toByteArray(), "current" to byteArrayOf(2), "other" to byteArrayOf(3), "manual" to byteArrayOf(4))
         val folders = mapOf(
             "root" to listOf(Triple("build", "build", true), Triple("libs", "libs", true)),
-            "build" to listOf(Triple("game", "game.app", false), Triple("groups", "game.app.libraries", true)),
+            "build" to listOf(Triple("game", "game.app", false), Triple("worker", "hesapla.app", false), Triple("groups", "game.app.libraries", true)),
             "groups" to listOf(Triple("v2", RuntimeLink.digest(app), true), Triple("v1", "0".repeat(64), true)),
             "v2" to listOf(Triple("index", "current.txt", false), Triple("newer", "c".repeat(64), true),
                 Triple("older", "d".repeat(64), true)),
@@ -64,10 +64,11 @@ class PackageDiscoveryTest {
         provider.attachInfo(context, ProviderInfo().apply { authority = "nopen.documents" })
         ShadowContentResolver.registerProviderInternal("nopen.documents", provider)
         val packages = Packages(context.contentResolver)
-        val entry = packages.scan(DocumentsContract.buildTreeDocumentUri("nopen.documents", "root")).single()
+        val entry = packages.scan(DocumentsContract.buildTreeDocumentUri("nopen.documents", "root")).single { it.name == "game.app" }
         assertEquals("game.app", entry.name)
         val loaded = packages.read(entry)
         assertArrayEquals(app, loaded.app)
+        assertArrayEquals(byteArrayOf(9), loaded.workers.getValue("hesapla.app"))
         assertEquals(setOf<Byte>(2, 4), loaded.libraries.map { it.single() }.toSet())
         assertThrows(IOException::class.java) { packages.fromUri("file:///data/game.app".toUri()) }
     }

@@ -42,6 +42,11 @@ internal class CanonicalCompiler(private val context: Context) {
             metadata.put("entry", "${entryDir.name}/${source.name}")
             metadata.put("libsDir", libsDir.name).put("outDir", output.name).put("assetsDir", "nopen-assets")
             if (table == null) metadata.remove("table") else metadata.put("table", table.name)
+            val sdk = File(stage, "nopen-sdk").apply { mkdirs() }
+            context.assets.list("api3").orEmpty().forEach { name ->
+                context.assets.open("api3/$name").use { from -> File(sdk, name).outputStream().use { from.copyTo(it) } }
+            }
+            metadata.put("nativeSdk", sdk.name)
             File(stage, ProjectManifest.FILE_NAME).writeText(metadata.toString())
             input.librarySources.forEach { (name, text) -> File(libsDir, name).writeText(text) }
             val fixture = File(stage, "Runtime/fixtures/std_native.npm2")

@@ -28,7 +28,8 @@ else
     config=()
 fi
 git init -q "$work/source"
-git "${config[@]}" -C "$work/source" fetch -q --depth=1 https://github.com/nopenstudio/NopenScript.git "$revision"
+source_repo="${NOPEN_SCRIPT_DIR:-https://github.com/nopenstudio/NopenScript.git}"
+git "${config[@]}" -C "$work/source" fetch -q --depth=1 "$source_repo" "$revision"
 git -C "$work/source" checkout -q --detach FETCH_HEAD
 test "$(git -C "$work/source" rev-parse HEAD)" = "$revision"
 mkdir "$work/runtime"

@@ -162,14 +162,18 @@ class RuntimeActivity : ComponentActivity() {
         } ?: return false
         if (intent.type != RuntimeLink.MIME_TYPE) return false
         val libraries = IntentCompat.getParcelableArrayListExtra(intent, RuntimeLink.LIBRARIES, Uri::class.java).orEmpty()
-        accept(uri, libraries)
+        val workerUris = IntentCompat.getParcelableArrayListExtra(intent, RuntimeLink.WORKERS, Uri::class.java).orEmpty()
+        val names = intent.getStringArrayListExtra(RuntimeLink.WORKER_NAMES).orEmpty()
+        if (names.size != workerUris.size || names.distinct().size != names.size || names.size > 16 ||
+            names.any { !RuntimeLink.validWorkerName(it) }) return false
+        accept(uri, libraries, names.zip(workerUris).toMap())
         return true
     }
 
-    private fun accept(uri: Uri, libraries: List<Uri>) {
+    private fun accept(uri: Uri, libraries: List<Uri>, workers: Map<String, Uri> = emptyMap()) {
         showBrowser()
         report("Paket okunuyor…")
-        load({ packages.fromUri(uri, libraries) }) { app ->
+        load({ packages.fromUri(uri, libraries, workers) }) { app ->
             selected = app
             render()
         }
@@ -219,7 +223,7 @@ class RuntimeActivity : ComponentActivity() {
             browser.visibility = View.GONE
             session.visibility = View.VISIBLE
             session.start(NopenRuntimeBridge.Request(app.uri.toString(), app.name, "",
-                bytecode = it.app, libraries = it.libraries, allowConsole = allowConsole), false)
+                bytecode = it.app, libraries = it.libraries, workers = it.workers, allowConsole = allowConsole), false)
         }
     }
 

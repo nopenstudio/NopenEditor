@@ -13,19 +13,22 @@ internal data class AppDocument(
     val uri: Uri,
     val name: String,
     val libraries: List<Uri> = emptyList(),
+    val workers: Map<String, Uri> = emptyMap(),
     val generated: Map<String, GeneratedLibraries> = emptyMap(),
 )
 internal data class GeneratedLibraries(val index: Uri, val versions: Map<String, List<Uri>>)
-internal data class PackageFiles(val app: ByteArray, val libraries: List<ByteArray>)
+internal data class PackageFiles(val app: ByteArray, val libraries: List<ByteArray>, val workers: Map<String, ByteArray> = emptyMap())
 
 internal class Packages(private val resolver: ContentResolver) {
-    fun fromUri(uri: Uri, libraries: List<Uri> = emptyList()): AppDocument {
+    fun fromUri(uri: Uri, libraries: List<Uri> = emptyList(), workers: Map<String, Uri> = emptyMap()): AppDocument {
         requireContent(uri)
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: throw IOException("Dosyanın adı okunamadı.")
         if (!name.endsWith(".app", ignoreCase = true)) throw IOException("Bir NopenScript .app dosyası seçin.")
-        return AppDocument(uri, name, libraries)
+        require(workers.size <= 16 && workers.keys.all(RuntimeLink::validWorkerName))
+        workers.values.forEach(::requireContent)
+        return AppDocument(uri, name, libraries, workers)
     }
 
     fun scan(tree: Uri): List<AppDocument> {
@@ -73,7 +76,9 @@ internal class Packages(private val resolver: ContentResolver) {
                 val index = indexes[id] ?: return@mapNotNull null
                 fingerprint to GeneratedLibraries(index, directories[id].orEmpty().mapValues { libraries[it.value].orEmpty() })
             }.toMap()
-            AppDocument(entry.uri, entry.name, providers, generated)
+            val workers = apps.filter { it.folder.id == entry.folder.id && it.uri != entry.uri && RuntimeLink.validWorkerName(it.name) }
+            if (workers.map { it.name }.distinct().size != workers.size) throw IOException("Yinelenen işçi paketi adı.")
+            AppDocument(entry.uri, entry.name, providers, workers.associate { it.name to it.uri }, generated)
         }
     }
 
@@ -89,7 +94,12 @@ internal class Packages(private val resolver: ContentResolver) {
         val libraries = providers.map { uri ->
             read(uri, minOf(remaining, RuntimeLink.MAX_PACKAGE_BYTES)).also { remaining -= it.size }
         }
-        return PackageFiles(app, libraries.distinctBy(RuntimeLink::digest))
+        if (document.workers.size > 16) throw IOException("En fazla 16 işçi paketi yüklenebilir.")
+        var workerBudget = RuntimeLink.MAX_LIBRARY_BYTES
+        val workers = document.workers.mapValues { (_, uri) ->
+            read(uri, minOf(workerBudget, RuntimeLink.MAX_PACKAGE_BYTES)).also { workerBudget -= it.size }
+        }
+        return PackageFiles(app, libraries.distinctBy(RuntimeLink::digest), workers)
     }
 
     private fun read(uri: Uri, limit: Int): ByteArray {

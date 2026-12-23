@@ -107,6 +107,40 @@ class NativeHostRuntimeTest {
         assertOutput(compareWithCli(greeting)!!, listOf("Merhaba!"))
     }
 
+    @Test fun api3WorkerUsesCopiedBytesAndReturnsResultThroughJni() {
+        fun api3(source: String): ByteArray = withProject(source, "") { folder ->
+            val sdk = File(checkNotNull(System.getProperty("nopen.host.sdk")))
+            sdk.copyRecursively(File(folder, "sdk"))
+            val manifest = File(folder, "nopen.project.json")
+            manifest.writeText(manifest.readText().dropLast(1) + ",\"nativeSdk\":\"sdk\"}")
+            val (status, diagnostic) = compileInPlace(folder)
+            assertEquals(diagnostic, 0, status)
+            File(folder, "build/merhaba.app").readBytes()
+        }
+        val child = api3("""
+            Veri: 0 >> Görev'deki Mesaj Al.
+            Veri, 0 >> Görev'deki Mesaj Gönder.
+            Veri tut.
+        """.trimIndent())
+        val app = api3("""
+            İşçi: "hesapla.ns" >> Görev'deki İşçi Başlat.
+            Veri: "Çığ" >> Bayt'taki Metinden.
+            Veri, İşçi >> Görev'deki Mesaj Gönder.
+            Mesaj: İşçi >> Görev'deki Mesaj Al.
+            Mesaj >> Bayt'taki Metne tut.
+            Sonuç: İşçi >> Görev'deki Sonuç Bekle.
+            Sonuç >> Bayt'taki Metne tut.
+            İşçi >> Görev'deki İşçi Durdur.
+            1 >> Döngü'deki Nazik Uyu.
+        """.trimIndent())
+        val events = Events()
+        NativeNopenRuntime().start(NopenRuntimeBridge.Request("api3", "main.ns", "",
+            bytecode = app, workers = mapOf("hesapla.app" to child)), events).use {
+            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+            assertEquals(listOf("Çığ", "Çığ"), events.lines.map { line -> line.text })
+        }
+    }
+
     private fun assertOutput(app: ByteArray, expected: List<String>) {
         val events = Events()
         NativeNopenRuntime().start(NopenRuntimeBridge.Request("contract", "main.ns", "", bytecode = app), events).use {

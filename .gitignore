@@ -10,3 +10,5 @@ local.properties
 /.nopenscript/
 /app/src/main/cpp/upstream/
 /app/src/main/cpp/.nopen-sync.*/
+/shared/src/main/cpp/nopenos/
+/shared/src/main/cpp/.api-sync.*/
