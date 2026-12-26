@@ -85,9 +85,66 @@ class RunScreen(
     private val drawConsole = Runnable { renderConsole() }
     private var renderQueued = false
     private var session: NopenRuntimeBridge.Session? = null
-    private var generation = 0
     private var showingGame = false
     private var unreadError = false
+
+    private val hostObserver = object : studio.nopen.editor.runtime.BackgroundRuntimeHost.Observer {
+        override fun onSnapshot(
+            request: NopenRuntimeBridge.Request,
+            backendName: String,
+            lines: List<ConsoleLine>,
+            phase: Phase,
+            waitingForInput: Boolean,
+            fps: Int?,
+            session: NopenRuntimeBridge.Session?,
+        ) {
+            this@RunScreen.lastRequest = request
+            this@RunScreen.session = session
+            this@RunScreen.fps = fps
+            this@RunScreen.phase = null
+            restartButton.isEnabled = true
+            source.text = if (request.isDraft) {
+                context.getString(R.string.runtime_draft_path, request.relativePath)
+            } else {
+                request.relativePath
+            }
+            buffer.clear()
+            lines.forEach(buffer::append)
+            renderConsole()
+            game.attach(session)
+            updatePhase(phase, appendCompletedStatus = false)
+            setInputEnabled(waitingForInput)
+            val active = studio.nopen.editor.runtime.BackgroundRuntimeHost.isActivePhase(phase)
+            stopButton.isEnabled = active
+            stopButton.alpha = if (active) 1f else .35f
+        }
+
+        override fun onOutputBatch(lines: List<ConsoleLine>) {
+            lines.forEach(::append)
+        }
+
+        override fun onClear() {
+            buffer.clear()
+            renderConsole()
+        }
+
+        override fun onInputRequested(waiting: Boolean) {
+            setInputEnabled(waiting)
+        }
+
+        override fun onPhase(phase: Phase) {
+            if (!studio.nopen.editor.runtime.BackgroundRuntimeHost.isActivePhase(phase)) {
+                session = null
+                game.attach(null)
+            }
+            updatePhase(phase, appendCompletedStatus = true)
+        }
+
+        override fun onMeasuredFps(framesPerSecond: Int?) {
+            fps = framesPerSecond
+            phase?.let { game.setStatus(context.getString(phaseLabel(it)), fps) }
+        }
+    }
 
     init {
         orientation = VERTICAL
@@ -141,7 +198,6 @@ class RunScreen(
     }
 
     fun start(request: NopenRuntimeBridge.Request, showController: Boolean, keepGame: Boolean = false) {
-        stop()
         lastRequest = request
         restartButton.isEnabled = true
         lastController = showController
@@ -155,56 +211,26 @@ class RunScreen(
         terminal.setSelection(0)
         input.text.clear()
         game.reset(showController, bridge.engineConnected)
-        updatePhase(Phase.CHECKING_SOURCE)
-        val ticket = generation
-        session = bridge.start(request, object : NopenRuntimeBridge.Listener {
-            private val pending = ConsoleBuffer()
-            private val pendingLock = Any()
-            private var drainScheduled = false
-            private var outputEpoch = 0
-
-            override fun onOutput(line: ConsoleLine) {
-                val epoch = synchronized(pendingLock) {
-                    pending.append(line)
-                    if (drainScheduled) return
-                    drainScheduled = true
-                    outputEpoch
-                }
-                postCurrent(ticket) {
-                    val batch = synchronized(pendingLock) {
-                        if (epoch != outputEpoch) return@postCurrent
-                        drainScheduled = false
-                        pending.snapshot().also { pending.clear() }
-                    }
-                    batch.forEach(::append)
-                }
-            }
-
-            override fun onInputRequested(waiting: Boolean) = postCurrent(ticket) { setInputEnabled(waiting) }
-
-            override fun onClear() {
-                synchronized(pendingLock) {
-                    outputEpoch++
-                    pending.clear()
-                    drainScheduled = false
-                }
-                postCurrent(ticket) {
-                    buffer.clear()
-                    renderConsole()
-                }
-            }
-
-            override fun onPhase(phase: Phase) = postCurrent(ticket) { updatePhase(phase) }
-
-            override fun onMeasuredFps(framesPerSecond: Int?) = postCurrent(ticket) {
-                fps = framesPerSecond
-                phase?.let { game.setStatus(context.getString(phaseLabel(it)), fps) }
-            }
-        })
+        updatePhase(Phase.CHECKING_SOURCE, appendCompletedStatus = false)
+        session = studio.nopen.editor.runtime.BackgroundRuntimeHost.start(context, bridge, request, hostObserver)
         game.attach(session)
         stopButton.isEnabled = true
         stopButton.alpha = 1f
     }
+
+    fun reattachIfRunning(): Boolean {
+        if (!studio.nopen.editor.runtime.BackgroundRuntimeHost.isActive) return false
+        return studio.nopen.editor.runtime.BackgroundRuntimeHost.attach(hostObserver)
+    }
+
+    fun detachUi() {
+        studio.nopen.editor.runtime.BackgroundRuntimeHost.detach(hostObserver)
+        game.attach(null)
+        session = null
+        main.removeCallbacks(drawConsole)
+    }
+
+    fun consoleSnapshot(): List<ConsoleLine> = buffer.snapshot()
 
     fun showBuildError(path: String, line: Int, message: String) {
         stop()
@@ -214,7 +240,7 @@ class RunScreen(
         source.setText(path)
         buffer.clear()
         append(ConsoleLine(message, ConsoleLine.Kind.ERROR, line, path))
-        updatePhase(Phase.VALIDATION_ERROR)
+        updatePhase(Phase.VALIDATION_ERROR, appendCompletedStatus = false)
     }
 
     fun showPolicyDenied(path: String, message: String) {
@@ -225,19 +251,18 @@ class RunScreen(
         source.setText(path)
         buffer.clear()
         append(ConsoleLine("NPA_DENIED · $message", ConsoleLine.Kind.ERROR))
-        updatePhase(Phase.EXECUTION_ERROR)
+        updatePhase(Phase.EXECUTION_ERROR, appendCompletedStatus = false)
     }
 
     fun stop() {
-        generation++
         game.attach(null)
-        if (session != null && (phase == Phase.CHECKING_SOURCE || phase == Phase.COMPILING ||
-                phase == Phase.RUNNING || phase == Phase.WAITING_FOR_INPUT || phase == Phase.PAUSED)) {
-            fps = null
-            updatePhase(Phase.CANCELLED)
-        }
-        session?.close()
+        val wasRunning = session != null && studio.nopen.editor.runtime.BackgroundRuntimeHost.isActivePhase(phase)
+        studio.nopen.editor.runtime.BackgroundRuntimeHost.stop(context, notifyObserver = false)
         session = null
+        if (wasRunning) {
+            fps = null
+            updatePhase(Phase.CANCELLED, appendCompletedStatus = false)
+        }
         stopButton.isEnabled = false
         stopButton.alpha = .48f
         main.removeCallbacks(drawConsole)
@@ -246,13 +271,13 @@ class RunScreen(
         setInputEnabled(false)
     }
 
-    private fun updatePhase(next: Phase) {
+    private fun updatePhase(next: Phase, appendCompletedStatus: Boolean) {
         if (phase == next) return
         phase = next
         val status = context.getString(phaseLabel(next))
         runStatus.text = context.getString(R.string.runtime_backend_status, bridge.backendName, status)
         game.setStatus(status, fps)
-        if (next == Phase.COMPLETED) append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
+        if (appendCompletedStatus && next == Phase.COMPLETED) append(ConsoleLine(status, ConsoleLine.Kind.STATUS))
         if (next == Phase.COMPLETED || next == Phase.VALIDATION_ERROR ||
             next == Phase.EXECUTION_ERROR || next == Phase.CANCELLED) {
             setInputEnabled(false)
@@ -271,10 +296,6 @@ class RunScreen(
         Phase.VALIDATION_ERROR -> R.string.runtime_validation_error
         Phase.EXECUTION_ERROR -> R.string.runtime_execution_error
         Phase.CANCELLED -> R.string.runtime_stopped
-    }
-
-    private fun postCurrent(ticket: Int, action: () -> Unit) {
-        main.post { if (generation == ticket) action() }
     }
 
     private fun selectGame(showGame: Boolean) {
@@ -311,7 +332,7 @@ class RunScreen(
         input.text.clear()
         setInputEnabled(false)
         hideKeyboard()
-        session?.submitInput(value)
+        studio.nopen.editor.runtime.BackgroundRuntimeHost.submitInput(value)
     }
 
     private fun hideKeyboard() {

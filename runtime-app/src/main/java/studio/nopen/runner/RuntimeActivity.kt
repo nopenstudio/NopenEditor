@@ -66,6 +66,7 @@ class RuntimeActivity : ComponentActivity() {
                 .onFailure { report("Klasör izni kaydedilemedi. ${it.localizedMessage.orEmpty()}") }
         }
     }
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,7 +82,12 @@ class RuntimeActivity : ComponentActivity() {
             }
         })
         tree = preferences.getString("last", null)?.toUri()
-        if (!receive(intent)) tree?.let(::scan)
+        if (session.reattachIfRunning()) {
+            browser.visibility = View.GONE
+            session.visibility = View.VISIBLE
+        } else if (!receive(intent)) {
+            tree?.let(::scan)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,13 +97,15 @@ class RuntimeActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        request++
-        session.stop()
-        if (browser.isVisible) render()
+        // Keep active Nopen Runtime sessions alive when switching to other apps.
+        if (browser.isVisible) {
+            request++
+            render()
+        }
     }
 
     override fun onDestroy() {
-        session.stop()
+        if (isFinishing) session.stop() else session.detachUi()
         io.shutdownNow()
         super.onDestroy()
     }
@@ -247,6 +255,7 @@ class RuntimeActivity : ComponentActivity() {
         allowNetwork: Boolean,
         rules: List<NetAllowRule>,
     ) {
+        ensureNotificationPermission()
         browser.visibility = View.GONE
         session.visibility = View.VISIBLE
         session.start(
@@ -262,6 +271,19 @@ class RuntimeActivity : ComponentActivity() {
             ),
             false,
         )
+    }
+
+    private fun ensureNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val prefs = getSharedPreferences("runtime_bg", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        prefs.edit { putBoolean("asked_notifications", true) }
+        runCatching { requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     private fun showBrowser() {
