@@ -225,13 +225,36 @@ internal class PackageManager(
         return buildList {
             for ((id, dep) in deps) {
                 val manifest = cachedManifest(id, dep.version) ?: continue
-                manifest.exports.forEach { add(it.toCompletionItem(id)) }
+                val ns = manifest.namespace.ifBlank { manifest.module }
+                if (ns.isNotBlank()) {
+                    val directive = studio.nopen.editor.editor.SdkCatalog.toTurkishTemelAl(ns)
+                    add(
+                        CompletionItem(
+                            label = "$ns (Temel Al)",
+                            insertText = directive,
+                            detail = "$ns kütüphanesini kapsam içine temel alır",
+                            source = id,
+                        )
+                    )
+                }
+                manifest.exports.forEach { export ->
+                    addAll(export.toCompletionItems(id, ns))
+                }
             }
         }
     }
 
-    fun cachedExportNames(workspace: Workspace): Set<String> =
-        cachedCompletionItems(workspace).mapTo(linkedSetOf()) { it.label }
+    fun cachedExportNames(workspace: Workspace): Set<String> {
+        val deps = installedDependencies(workspace)
+        return buildSet {
+            for ((id, dep) in deps) {
+                val manifest = cachedManifest(id, dep.version) ?: continue
+                if (manifest.namespace.isNotBlank()) add(manifest.namespace)
+                if (manifest.module.isNotBlank()) add(manifest.module)
+                manifest.exports.forEach { add(it.name) }
+            }
+        }
+    }
 
     private fun cacheManifest(id: String, version: String, rawJson: String) {
         manifestsDir.mkdirs()

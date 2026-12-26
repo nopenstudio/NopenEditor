@@ -61,7 +61,7 @@ internal static partial class ProjectCli
             var catalog = PackageCatalog.ReadLibrary(realNbl);
             libOutputs.Add(realNbl);
             foreach (var exportName in catalog.Exports.Keys.OrderBy(k => k, StringComparer.Ordinal))
-                entryImports.Add(new ImportSelection(1, exportName, catalog.Module, exportName));
+                entryImports.Add(new ImportSelection(1, $"{catalog.Module}.{exportName}", catalog.Module, exportName));
         }
     }
 

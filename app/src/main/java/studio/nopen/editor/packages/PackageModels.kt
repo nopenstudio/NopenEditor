@@ -60,15 +60,32 @@ internal data class PackageExport(
     val returns: String,
     val summary: String,
 ) {
-    fun toCompletionItem(packageId: String): CompletionItem {
+    fun toCompletionItems(packageId: String, namespace: String?): List<CompletionItem> {
         val signature = params.joinToString(", ") { "${it.name}: ${it.type}" }
         val detail = if (signature.isEmpty()) "-> $returns" else "($signature) -> $returns"
-        return CompletionItem(
-            label = name,
-            insertText = name,
-            detail = "$detail · $summary".trim(),
-            source = packageId,
-        )
+        val fullDetail = "$detail · $summary".trim()
+        val ns = namespace?.trim().orEmpty()
+        return buildList {
+            if (ns.isNotEmpty()) {
+                val qualifiedAlias = "$ns.$name"
+                add(
+                    CompletionItem(
+                        label = qualifiedAlias,
+                        insertText = studio.nopen.editor.editor.SdkCatalog.toTurkishCallForm(qualifiedAlias),
+                        detail = fullDetail,
+                        source = packageId,
+                    )
+                )
+            }
+            add(
+                CompletionItem(
+                    label = name,
+                    insertText = name,
+                    detail = if (ns.isNotEmpty()) "$ns ($fullDetail)" else fullDetail,
+                    source = packageId,
+                )
+            )
+        }
     }
 }
 
@@ -78,6 +95,7 @@ internal data class PackageManifest(
     val version: String,
     val minOsApi: String,
     val module: String,
+    val namespace: String,
     val sha256: String,
     val policies: List<String>,
     val summary: String,
@@ -214,12 +232,17 @@ internal object PackageValidation {
                 }
             }
         }
+        val module = root.optString("module", id).trim()
+        val namespace = root.optString("namespace", "").trim().ifEmpty {
+            module.replaceFirstChar { ch -> ch.titlecase(java.util.Locale.forLanguageTag("tr")) }
+        }
         return PackageManifest(
             id = id,
             name = root.optString("name", id),
             version = root.getString("version"),
             minOsApi = root.optString("minOsApi", "3.5"),
-            module = root.optString("module", id),
+            module = module,
+            namespace = namespace,
             sha256 = sha256,
             policies = policies,
             summary = root.optString("summary", ""),

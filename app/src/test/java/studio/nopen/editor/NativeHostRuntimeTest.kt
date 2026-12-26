@@ -846,6 +846,39 @@ class NativeHostRuntimeTest {
         }
         assertTrue(AppPolicyInspector.requestsNetwork(appBytes, listOf(nblBytes)))
         NativeNopenRuntime.verify(appBytes, listOf(nblBytes))
+
+        // Execute both `Topluyo'daki Token Adı.` and `Topluyo'yu Temel Al.` + `Token Adı.` directly in C11 Runtime!
+        val tokenProbe = """
+            Topluyo'yu Temel Al.
+            A: Topluyo'daki Token Adı.
+            B: Token Adı.
+            A tut.
+            B tut.
+        """.trimIndent()
+        val probeApp = withProject(tokenProbe, "", sdk = true) { folder ->
+            val libs = File(folder, "libs").apply { mkdir() }
+            File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
+            val (status, diagnostics) = compileInPlace(folder)
+            assertEquals("Failed to compile Temel Al probe: $diagnostics", 0, status)
+            File(folder, "build/merhaba.app").readBytes()
+        }
+        val events = Events()
+        NativeNopenRuntime().start(
+            NopenRuntimeBridge.Request(
+                "topluyo-temel-al",
+                "main.ns",
+                "",
+                bytecode = probeApp,
+                libraries = listOf(nblBytes),
+                allowNetwork = true,
+                netAllowRules = listOf(NetAllowRule("topluyo.com", 443)),
+            ),
+            events,
+        ).use {
+            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+            val out = events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
+            assertEquals(listOf("TOPLUYO_BOT_TOKEN", "TOPLUYO_BOT_TOKEN"), out)
+        }
     }
 
     private fun request(source: String) = NopenRuntimeBridge.Request("test", "src/main.ns", source,

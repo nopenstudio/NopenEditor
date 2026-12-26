@@ -74,23 +74,26 @@ internal val api35Examples = listOf(
         Oturum >> Ağ'daki Kapat.
     """.trimIndent() + "\n"),
     BclExample("Topluyo Bot Şablonu (API 3.5)", "TopluyoBot", """
-        // Topluyo Bot SDK Şablonu (API 3.5)
+        // Topluyo Bot SDK v0.2.0 Şablonu (API 3.5 + Temel Al)
         // Kütüphaneler sekmesinden `topluyo-bot` (.nbl) paketini projeye ekleyin.
         // Çalıştırırken `topluyo.com:443` için os:ag iznini onaylayın.
-        Token: "TOPLUYO_BOT_TOKEN" .
-        Oturum: Token >> TopluyoOturumOluştur.
-        Bağlandı: Oturum, 5000 >> TopluyoBağlan.
+        Topluyo'yu Temel Al.
+
+        Token Anahtarı: Topluyo'daki Token Adı.
+        Token: "TOPLUYO_BOT_TOKEN".
+        Oturum: Token >> Oturum Aç.
+        Bağlandı: Oturum, 5000 >> Bağlan.
         Bağlandı = 0 ise {
-            (Oturum >> TopluyoSonHata) tut.
-            Oturum >> TopluyoKapat.
+            (Oturum >> Son Hata) tut.
+            Oturum >> Kapat.
         }
         Bağlandı = 1 ise {
             "BAGLANDI" tut.
-            Olay: Oturum, 5000 >> TopluyoOlayAl.
-            Tür: Olay, "tur" >> TopluyoMetinAl.
+            Olay: Oturum, 5000 >> Olay Al.
+            Tür: Olay, "tur" >> Metin Al.
             Tür tut.
-            Olay >> TopluyoKayıtKapat.
-            Oturum >> TopluyoKapat.
+            Olay >> Kayıt Kapat.
+            Oturum >> Kapat.
         }
     """.trimIndent() + "\n"),
 )
