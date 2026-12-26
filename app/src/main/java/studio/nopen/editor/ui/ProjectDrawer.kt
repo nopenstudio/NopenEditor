@@ -10,11 +10,24 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import studio.nopen.editor.editor.SdkCatalog
+import studio.nopen.editor.packages.CatalogPackage
+import studio.nopen.editor.packages.OsApiVersion
+import studio.nopen.editor.packages.PackageCatalogIndex
 import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceNode
 import studio.nopen.editor.project.isWorkspaceName
 import kotlin.math.abs
+
+internal data class LibraryCatalogState(
+    val loading: Boolean = false,
+    val fromCache: Boolean = false,
+    val catalogUrl: String = "",
+    val index: PackageCatalogIndex? = null,
+    val statusMessage: String? = null,
+    val busyPackageId: String? = null,
+)
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
 internal class ProjectDrawer(
@@ -30,8 +43,17 @@ internal class ProjectDrawer(
     private val onBuild: () -> Unit,
     private val onRuntime: () -> Unit,
     private val onArchive: () -> Unit,
+    private val onRefreshCatalog: () -> Unit = {},
+    private val onEditCatalogUrl: () -> Unit = {},
+    private val onInstallPackage: (CatalogPackage) -> Unit = {},
+    private val onUninstallPackage: (String) -> Unit = {},
 ) : LinearLayout(context) {
-    private enum class Page(val title: String) { PROJECT("Projem"), DIRECTORIES("Dizinler"), TOOLS("Araçlar") }
+    private enum class Page(val title: String) {
+        PROJECT("Projem"),
+        LIBRARIES("Kütüphaneler"),
+        DIRECTORIES("Dizinler"),
+        TOOLS("Araçlar"),
+    }
 
     private val handle = context.action("") { setExpanded(!expanded) }
     private val tabs = context.row()
@@ -41,6 +63,7 @@ internal class ProjectDrawer(
     private var page = Page.PROJECT
     private var workspace: Workspace? = null
     private var allWorkspaces: Collection<Workspace> = emptyList()
+    private var catalogState = LibraryCatalogState()
     private var expanded = false
     private var startY = 0f
     private var startHeight = 0
@@ -110,9 +133,22 @@ internal class ProjectDrawer(
         if (expanded) renderBody()
     }
 
+    fun updateCatalog(state: LibraryCatalogState) {
+        catalogState = state
+        if (expanded && page == Page.LIBRARIES) renderBody()
+    }
+
     fun showProject() {
         page = Page.PROJECT
         setExpanded(true)
+    }
+
+    fun showLibraries() {
+        page = Page.LIBRARIES
+        setExpanded(true)
+        if (catalogState.index == null && !catalogState.loading) {
+            onRefreshCatalog()
+        }
     }
 
     fun collapse(): Boolean {
@@ -121,7 +157,7 @@ internal class ProjectDrawer(
         return true
     }
 
-    private fun maxHeight() = maxOf(compactHeight, (availableHeight * .52f).toInt())
+    private fun maxHeight() = maxOf(compactHeight, (availableHeight * .56f).toInt())
 
     private fun resize(height: Int) {
         val params = layoutParams ?: return
@@ -143,17 +179,20 @@ internal class ProjectDrawer(
         tabs.removeAllViews()
         for (item in Page.entries) {
             val selected = page == item
-            val action = context.action(item.title, if (selected) Palette.text else Palette.muted) {
+            val action = context.action(item.title, if (selected) Palette.text else Palette.muted, size = 12f, horizontalPadding = 6) {
                 val next = page != item || !expanded
                 page = item
                 scroll.scrollTo(0, 0)
                 setExpanded(next)
+                if (next && item == Page.LIBRARIES && catalogState.index == null && !catalogState.loading) {
+                    onRefreshCatalog()
+                }
             }.apply { isSelected = selected }
             tabs.addView(context.column().apply {
                 addView(action, LayoutParams(-1, 0, 1f))
                 addView(context.indicator(selected && expanded), LayoutParams(-1, context.dp(2)).apply {
-                    marginStart = context.dp(10)
-                    marginEnd = context.dp(10)
+                    marginStart = context.dp(6)
+                    marginEnd = context.dp(6)
                 })
             }, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         }
@@ -168,11 +207,134 @@ internal class ProjectDrawer(
         try {
             when (page) {
                 Page.DIRECTORIES -> showDirectories()
+                Page.LIBRARIES -> showLibrariesBody(active)
                 Page.PROJECT -> if (active != null) showTree(active) else showDirectories()
                 Page.TOOLS -> if (active != null) showTools(active) else note("Önce bir proje veya dizin açın.")
             }
         } catch (failure: Exception) {
             note(failure.localizedMessage ?: "Dizin bilgisi okunamadı.", Palette.errorText)
+        }
+    }
+
+    private fun showLibrariesBody(active: Workspace?) {
+        buttons(
+            if (catalogState.loading) "Yükleniyor…" else "Kataloğu Yenile",
+            onRefreshCatalog,
+            "Katalog Adresi",
+            onEditCatalogUrl,
+            primary = false,
+            container = projectActions,
+        )
+        projectActions.visibility = VISIBLE
+
+        val sourceBadge = when {
+            catalogState.loading -> "Katalog indiriliyor…"
+            catalogState.fromCache -> "Çevrimdışı önbellek · NopenOS API ${SdkCatalog.CURRENT_OS_API}"
+            catalogState.index != null -> "Çevrimiçi katalog · NopenOS API ${SdkCatalog.CURRENT_OS_API}"
+            else -> "Katalog henüz yüklenmedi · NopenOS API ${SdkCatalog.CURRENT_OS_API}"
+        }
+        note(sourceBadge, Palette.muted)
+        catalogState.statusMessage?.let { note(it, Palette.errorText) }
+        if (active == null) {
+            note("Paket kurmak için önce bir proje açın.")
+            return
+        }
+
+        val installedDeps = runCatching { active.manifest()?.dependencies.orEmpty() }.getOrDefault(emptyMap())
+        val packages = catalogState.index?.packages.orEmpty()
+        if (packages.isEmpty()) {
+            if (!catalogState.loading) {
+                note("Katalogda paket bulunamadı. Yenile ile tekrar deneyin.")
+            }
+            return
+        }
+
+        for (pkg in packages) {
+            val installed = installedDeps[pkg.id]
+            val compatible = runCatching { OsApiVersion.isCompatible(pkg.minOsApi, SdkCatalog.CURRENT_OS_API) }.getOrDefault(false)
+            val busy = catalogState.busyPackageId == pkg.id
+            val card = context.column().apply {
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+                background = context.rounded(Palette.raised, 12, Palette.border)
+                addView(context.label("${pkg.name}  ·  v${pkg.version}", 15f).apply {
+                    typeface = Typeface.DEFAULT_BOLD
+                })
+                val metaParts = buildList {
+                    add("minOsApi: ${pkg.minOsApi}")
+                    if (pkg.policies.isNotEmpty()) add("İzinler: ${pkg.policies.joinToString(", ")}")
+                    pkg.protocolStatus?.let { add(it) }
+                }
+                addView(context.label(metaParts.joinToString("  •  "), 12f, Palette.muted).apply {
+                    setPadding(0, context.dp(3), 0, context.dp(3))
+                })
+                if (pkg.summary.isNotEmpty()) {
+                    addView(context.label(pkg.summary, 13f, Palette.text).apply {
+                        setPadding(0, context.dp(2), 0, context.dp(6))
+                    })
+                }
+                if (!compatible) {
+                    addView(
+                        context.label(
+                            "İndirilemez: paket en az NopenOS API ${pkg.minOsApi} gerektirir (mevcut: ${SdkCatalog.CURRENT_OS_API}).",
+                            12f,
+                            Palette.errorText,
+                        ).apply { setPadding(0, 0, 0, context.dp(6)) }
+                    )
+                }
+                val actionRow = context.row()
+                when {
+                    installed != null && installed.version == pkg.version -> {
+                        actionRow.addView(
+                            context.label("Kurulu (v${installed.version})", 12f, Palette.success).apply {
+                                gravity = Gravity.CENTER_VERTICAL
+                            },
+                            LayoutParams(0, context.dp(48), 1f),
+                        )
+                        actionRow.addView(
+                            context.action(if (busy) "…" else "Kaldır", Palette.errorText, Palette.panel, outline = Palette.border) {
+                                if (!busy) onUninstallPackage(pkg.id)
+                            }.apply { isEnabled = !busy },
+                            LayoutParams(-2, context.dp(48)),
+                        )
+                    }
+                    installed != null -> {
+                        actionRow.addView(
+                            context.action(
+                                if (busy) "Güncelleniyor…" else "Güncelle (v${installed.version} → v${pkg.version})",
+                                background = Palette.accent,
+                            ) { if (!busy && compatible) onInstallPackage(pkg) }.apply {
+                                isEnabled = compatible && !busy
+                                alpha = if (isEnabled) 1f else .45f
+                            },
+                            LayoutParams(0, context.dp(48), 1f).apply { marginEnd = context.dp(8) },
+                        )
+                        actionRow.addView(
+                            context.action("Kaldır", Palette.errorText, Palette.panel, outline = Palette.border) {
+                                if (!busy) onUninstallPackage(pkg.id)
+                            }.apply { isEnabled = !busy },
+                            LayoutParams(-2, context.dp(48)),
+                        )
+                    }
+                    else -> {
+                        actionRow.addView(
+                            context.action(
+                                when {
+                                    busy -> "Kuruluyor…"
+                                    !compatible -> "Uyumsuz (API ${pkg.minOsApi})"
+                                    else -> "Kur (.nbl)"
+                                },
+                                background = Palette.accent,
+                            ) { if (!busy && compatible) onInstallPackage(pkg) }.apply {
+                                isEnabled = compatible && !busy
+                                alpha = if (isEnabled) 1f else .45f
+                            },
+                            LayoutParams(-1, context.dp(48)),
+                        )
+                    }
+                }
+                addView(actionRow)
+            }
+            body.addView(card, LayoutParams(-1, -2).apply { bottomMargin = context.dp(10) })
         }
     }
 
@@ -258,6 +420,7 @@ internal class ProjectDrawer(
         body.addView(context.action("Proje ayarları", Palette.text, Palette.raised, outline = Palette.border, onClick = onSettings))
         body.addView(context.action("Derle", Palette.text, Palette.raised, outline = Palette.border, onClick = onBuild))
         body.addView(context.action("Derle ve Runtime’da Aç", Palette.text, Palette.raised, outline = Palette.border, onClick = onRuntime))
+        body.addView(context.action("Kütüphaneler (.nbl)", Palette.text, Palette.raised, outline = Palette.border, onClick = ::showLibraries))
         body.addView(context.action("Dışa Aktar / İçe Aktar", outline = Palette.border, onClick = onArchive))
         showDrafts(active)
         if (active.availableRoot == null) return
@@ -267,8 +430,10 @@ internal class ProjectDrawer(
         }.orEmpty()
         if (libraries.isEmpty()) note("libs/ içinde kütüphane yok.")
         else libraries.forEach { note(it) }
+        val policies = runCatching { active.manifest()?.policies.orEmpty() }.getOrDefault(emptyList())
         note("POLICY_REQUEST", Palette.text)
-        note("İzin istekleri, çalışma zamanı bağlandığında burada gösterilecek.")
+        if (policies.isEmpty()) note("Bu projede tanımlı ek yetki yok (os:ag varsayılan reddedilir).")
+        else note("Tanımlı yetkiler: ${policies.joinToString(", ")} (çalıştırırken onay istenir).")
     }
 
     private fun showDrafts(active: Workspace) {

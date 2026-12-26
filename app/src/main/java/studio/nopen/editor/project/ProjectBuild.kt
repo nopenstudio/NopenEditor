@@ -21,6 +21,7 @@ internal data class BuildInputs(
     val root: WorkspaceNode, val external: Boolean, val manifest: ProjectManifest, val source: String,
     val manifestText: String, val tableText: String?,
     val librarySources: Map<String, String>,
+    val libraryBinaries: Map<String, ByteArray> = emptyMap(),
 ) {
     fun mobileTable() = OperatorTable.parse(tableText.orEmpty()).also { model ->
         model.rows.firstOrNull { it.error != null }?.let {
@@ -45,23 +46,37 @@ internal fun buildInputs(workspace: Workspace): BuildInputs {
     val libsPath = manifest.libsDir.takeUnless { it == "." }.orEmpty()
     val directory = workspace.resolve(libsPath)
     if (directory != null && !directory.isDirectory) throw IOException("Kitaplık yolu bir klasör olmalı.")
-    val files = directory?.children().orEmpty().filter { !it.isDirectory && it.name.endsWith(".ns") }
+    val children = directory?.children().orEmpty().filter { !it.isDirectory }
+    val files = children.filter { it.name.endsWith(".ns") }
     if (files.size > RuntimeLink.MAX_LIBRARIES) throw IOException("En fazla 16 kitaplık kaynağı derlenebilir.")
     val libraries = files.associate { file -> file.name to snapshot(listOf(libsPath, file.name).filter(String::isNotEmpty).joinToString("/")) }
-    return BuildInputs(workspace.root, workspace.external, manifest, source, manifestText, tableText, libraries)
+    val nblFiles = children.filter { it.name.endsWith(".nbl", ignoreCase = true) }.sortedBy { it.name }
+    if (nblFiles.size > RuntimeLink.MAX_LIBRARIES) throw IOException("En fazla 16 .nbl paketi yüklenebilir.")
+    var remaining = RuntimeLink.MAX_LIBRARY_BYTES
+    val binaries = nblFiles.associate { file ->
+        val bytes = file.readBinary(minOf(RuntimeLink.MAX_PACKAGE_BYTES, remaining))
+        remaining -= bytes.size
+        file.name to bytes
+    }
+    return BuildInputs(workspace.root, workspace.external, manifest, source, manifestText, tableText, libraries, binaries)
 }
 
 internal fun buildProject(input: BuildInputs, canonical: ((BuildInputs) -> CanonicalOutput)? = null): BuiltProject {
     val manifest = input.manifest
     val compiled = try {
         canonical?.invoke(input) ?: run {
-            if (input.librarySources.isNotEmpty()) throw IOException("Kitaplık kaynakları için kanonik derleyici gerekir.")
+            if (input.librarySources.isNotEmpty() || input.libraryBinaries.isNotEmpty()) {
+                throw IOException("Kitaplık kaynakları veya .nbl paketleri için kanonik derleyici gerekir.")
+            }
             CanonicalOutput(MobileCompiler.compile(manifest.entry, input.source, input.mobileTable()), emptyMap())
         }
     } catch (failure: CompileProblem) {
         throw ProjectCompileError(manifest.entry, failure.line, failure.message.orEmpty())
     }
-    val libs = combineLibraries(compiled.libraries.values.toList(), input.root.libraryBytes(manifest.libsDir))
+    val libs = combineLibraries(
+        compiled.libraries.values.toList(),
+        input.libraryBinaries.values.toList() + input.root.libraryBytes(manifest.libsDir),
+    )
     try {
         NativeNopenRuntime.verify(compiled.app, libs)
     } catch (failure: IllegalStateException) {

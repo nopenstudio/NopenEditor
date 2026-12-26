@@ -5,6 +5,8 @@
 *.iml
 local.properties
 /shared/src/main/cpp/upstream/
+/shared/src/main/cpp/nopenos/
+*.apk
 /shared/src/main/cpp/.nopen-sync.*/
 .cxx/
 /.nopenscript/

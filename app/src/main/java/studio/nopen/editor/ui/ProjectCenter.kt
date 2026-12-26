@@ -13,7 +13,10 @@ import android.widget.ScrollView
 import androidx.core.view.ViewCompat
 import studio.nopen.editor.R
 import studio.nopen.editor.project.ProjectManifest
+import studio.nopen.editor.project.BclExample
 import studio.nopen.editor.project.Workspace
+import studio.nopen.editor.project.api35Examples
+import studio.nopen.editor.project.bclExamples
 
 @SuppressLint("ViewConstructor") // This view is constructed in code with event callbacks.
 internal class ProjectCenter(
@@ -25,6 +28,8 @@ internal class ProjectCenter(
     onImport: () -> Unit,
     onLessons: () -> Unit,
     onRuntime: () -> Unit,
+    onBclExample: (BclExample) -> Unit,
+    onSdk: () -> Unit,
     private val onProjectMenu: (Workspace) -> Unit,
     private val onOpenProject: (Workspace) -> Unit,
 ) : LinearLayout(context) {
@@ -43,8 +48,7 @@ internal class ProjectCenter(
             setPadding(context.dp(16), 0, context.dp(12), 0)
             setBackgroundColor(Palette.panel)
             addView(ImageView(context).apply {
-                setImageResource(R.drawable.ic_launcher_foreground)
-                background = context.rounded(Palette.background, 10, Palette.border)
+                setImageResource(R.drawable.ic_editor_app)
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LayoutParams(context.dp(44), context.dp(44)))
             addView(context.label(context.getString(R.string.app_name), 24f).apply {
@@ -82,6 +86,11 @@ internal class ProjectCenter(
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
                 addView(context.action("NSDemo Örneği", outline = Palette.border, onClick = onDemo),
                     LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                for (example in bclExamples + api35Examples) {
+                    addView(context.action(example.title, outline = Palette.border) { onBclExample(example) },
+                        LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
+                }
+                addView(context.action("NopenOS API 3.5 standart kitaplığı", color = Palette.muted, onClick = onSdk))
                 addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD

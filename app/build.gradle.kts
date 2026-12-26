@@ -8,6 +8,8 @@ val canonicalMarker = canonical.get().file(".compiler-revision").asFile
 val withCanonical = canonicalMarker.isFile
 if (withCanonical) {
     check(canonicalMarker.readText().trim() == rootProject.file("scripts/nopenscript-revision").readText().trim())
+    check(canonical.get().file(".sdk-revision").asFile.readText().trim() ==
+        rootProject.file("scripts/nopenos-revision").readText().trim())
 }
 
 android {
@@ -18,8 +20,8 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
 
     if (withCanonical) {
@@ -43,6 +45,7 @@ android {
             else {
                 test.systemProperty("java.library.path", runtimePath)
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
+                test.systemProperty("nopen.host.sdk", rootProject.file("shared/src/main/cpp/nopenos/sdk"))
                 providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
                 providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }
             }
@@ -51,8 +54,8 @@ android {
 
     lint {
         warningsAsErrors = true
-        // The Gradle wrapper and AndroidX versions are pinned for the API 35 toolchain.
-        disable += setOf("AndroidGradlePluginVersion", "GradleDependency")
+        // The Gradle wrapper, targetSdk, and AndroidX versions are pinned for the API 35 toolchain.
+        disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "OldTargetApi")
     }
 }
 

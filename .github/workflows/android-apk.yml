@@ -28,15 +28,20 @@ jobs:
           NOPEN_RUNTIME_TOKEN: ${{ secrets.NOPEN_RUNTIME_TOKEN }}
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - run: ./scripts/test-native-host.sh
+      - run: bash scripts/verify-debug-apks.sh
       - uses: actions/upload-artifact@v4
         with:
           name: nopen-editor-debug.apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/app-debug.apk.sha256
           retention-days: 3
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: nopen-runtime-debug.apk
-          path: runtime-app/build/outputs/apk/debug/runtime-app-debug.apk
+          path: |
+            runtime-app/build/outputs/apk/debug/runtime-app-debug.apk
+            runtime-app/build/outputs/apk/debug/runtime-app-debug.apk.sha256
           retention-days: 3
           if-no-files-found: error

@@ -3,13 +3,14 @@ package studio.nopen.editor.runtime
 import android.view.Surface
 import androidx.annotation.Keep
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 @Keep
 object NativeCalls {
-    val available = try {
+    val available: Boolean = try {
         System.loadLibrary("nopen_jni")
         true
     } catch (_: UnsatisfiedLinkError) {
@@ -19,9 +20,20 @@ object NativeCalls {
     external fun create(callbacks: NativeCallbacks): Long
     external fun load(handle: Long, app: ByteArray, libraries: Array<ByteArray>): Boolean
     external fun execute(handle: Long): Boolean
-    external fun allowConsole(handle: Long): Boolean
+    external fun configure(
+        handle: Long,
+        assets: ByteArray?,
+        save: ByteArray?,
+        allowConsole: Boolean,
+        allowNetwork: Boolean,
+        netAllowHosts: Array<ByteArray>,
+        netAllowPorts: IntArray,
+        caPem: ByteArray?,
+    ): Boolean
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
+    external fun tlsBackendName(): String
+    external fun sdkCounts(): IntArray
 }
 
 @Keep
@@ -29,39 +41,45 @@ interface NativeCallbacks {
     fun output(bytes: ByteArray)
     fun input(capacity: Int): ByteArray
     fun error(status: Int, function: Int, pc: Int, message: ByteArray)
+    fun clear() = Unit
 }
 
-class NativeNopenRuntime : NopenRuntimeBridge {
-    override val backendName = "NopenScript C11 · ABI 1.1"
+class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridge {
+    override val backendName = "NopenOS API 3.5 (API 1/2A uyumlu)"
 
     override fun start(request: NopenRuntimeBridge.Request, listener: NopenRuntimeBridge.Listener): NopenRuntimeBridge.Session =
-        Execution(request, listener).also { worker.execute(it::run) }
+        Execution(request, listener, filesDir).also { worker.execute(it::run) }
 
     private class Execution(
         private val request: NopenRuntimeBridge.Request,
         private val listener: NopenRuntimeBridge.Listener,
+        private val filesDir: File?,
     ) : NopenRuntimeBridge.Session, NativeCallbacks {
         private val lock = ReentrantLock()
         private val inputChanged = lock.newCondition()
+        private val inputs = ArrayDeque<String>()
         private var handle = 0L
         private var stopped = false
         private var waiting = false
-        private var line: String? = null
-        private var nativeStopped = false
+        private var failed = false
 
         fun run() {
-            lock.withLock { if (stopped) return }
             val bytes = request.bytecode
-            if (bytes == null || !NativeCalls.available) {
-                listener.onOutput(ConsoleLine("C11 çalışma zamanı veya derlenmiş .app paketi yok.", ConsoleLine.Kind.ERROR))
-                listener.onPhase(Phase.VALIDATION_ERROR)
+            if (bytes == null) {
+                listener.onOutput(ConsoleLine("Derlenmiş .app paketi bulunamadı.", ConsoleLine.Kind.ERROR))
+                phase(Phase.VALIDATION_ERROR)
                 return
             }
-            listener.onPhase(Phase.CHECKING_SOURCE)
+            if (!NativeCalls.available) {
+                listener.onOutput(ConsoleLine("C11 NDK çalışma zamanı bu pakette yok.", ConsoleLine.Kind.ERROR))
+                phase(Phase.VALIDATION_ERROR)
+                return
+            }
+            phase(Phase.CHECKING_SOURCE)
             val runtime = NativeCalls.create(this)
             if (runtime == 0L) {
-                listener.onOutput(ConsoleLine("C11 çalışma zamanı başlatılamadı.", ConsoleLine.Kind.ERROR))
-                listener.onPhase(Phase.EXECUTION_ERROR)
+                listener.onOutput(ConsoleLine("Nopen çalışma zamanı başlatılamadı.", ConsoleLine.Kind.ERROR))
+                phase(Phase.VALIDATION_ERROR)
                 return
             }
             try {
@@ -69,24 +87,47 @@ class NativeNopenRuntime : NopenRuntimeBridge {
                     if (stopped) return
                     handle = runtime
                 }
-                val allowed = !request.allowConsole || NativeCalls.allowConsole(runtime)
+                val roots = try {
+                    filesDir?.let { RuntimeSandbox.forProject(it, request.projectId) }
+                } catch (_: java.io.IOException) {
+                    lock.withLock {
+                        if (!stopped) listener.onOutput(ConsoleLine("Özel çalışma alanı açılamadı.", ConsoleLine.Kind.ERROR))
+                    }
+                    phase(Phase.VALIDATION_ERROR)
+                    return
+                }
+                val rules = if (request.allowNetwork) request.netAllowRules else emptyList()
+                val hosts = Array(rules.size) { rules[it].hostPattern.toByteArray(Charsets.UTF_8) }
+                val ports = IntArray(rules.size * 2).apply {
+                    for (i in rules.indices) {
+                        this[i * 2] = rules[i].portMin
+                        this[i * 2 + 1] = rules[i].portMax
+                    }
+                }
+                val allowed = NativeCalls.configure(
+                    runtime,
+                    roots?.assets,
+                    roots?.save,
+                    request.allowConsole,
+                    request.allowNetwork,
+                    hosts,
+                    ports,
+                    request.netCaPem,
+                )
                 val ready = allowed && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
                 if (!ready) {
                     phase(Phase.VALIDATION_ERROR)
-                } else {
-                    phase(Phase.RUNNING)
-                    val result = NativeCalls.execute(runtime)
-                    phase(when {
-                        nativeStopped -> Phase.CANCELLED
-                        result -> Phase.COMPLETED
-                        else -> Phase.EXECUTION_ERROR
-                    })
+                    return
+                }
+                phase(Phase.RUNNING)
+                val ok = NativeCalls.execute(runtime)
+                lock.withLock {
+                    if (stopped) return
+                    listener.onPhase(if (ok && !failed) Phase.COMPLETED else Phase.EXECUTION_ERROR)
                 }
             } finally {
-                lock.withLock {
-                    handle = 0
-                    NativeCalls.destroy(runtime)
-                }
+                lock.withLock { handle = 0L }
+                NativeCalls.destroy(runtime)
             }
         }
 
@@ -94,42 +135,42 @@ class NativeNopenRuntime : NopenRuntimeBridge {
             if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8)))
         }
 
+        override fun clear() = lock.withLock {
+            if (!stopped) listener.onClear()
+        }
+
         override fun input(capacity: Int): ByteArray = lock.withLock {
             if (stopped) return ByteArray(0)
             waiting = true
-            listener.onPhase(Phase.WAITING_FOR_INPUT)
             listener.onInputRequested(true)
-            while (!stopped && line == null) inputChanged.awaitUninterruptibly()
-            val value = line.orEmpty()
-            line = null
+            listener.onPhase(Phase.WAITING_FOR_INPUT)
+            while (!stopped && inputs.isEmpty()) inputChanged.awaitUninterruptibly()
             waiting = false
-            if (stopped) return ByteArray(0)
             listener.onInputRequested(false)
+            if (stopped) return ByteArray(0)
             listener.onPhase(Phase.RUNNING)
-            val encoded = value.toByteArray(Charsets.UTF_8)
-            var size = minOf(encoded.size, capacity)
-            while (size < encoded.size && size > 0 && encoded[size].toInt() and 0xc0 == 0x80) size--
-            encoded.copyOf(size)
+            val line = inputs.removeFirst()
+            listener.onOutput(ConsoleLine("› $line", ConsoleLine.Kind.INPUT))
+            val encoded = line.toByteArray(Charsets.UTF_8)
+            if (encoded.size <= capacity) encoded else encoded.copyOf(capacity)
         }
 
         override fun error(status: Int, function: Int, pc: Int, message: ByteArray) = lock.withLock {
-            if (status == 17) nativeStopped = stopped
-            if (!stopped) {
-                val location = request.bytecode?.let { AppSourceMap.lookup(it, pc) }
-                listener.onOutput(ConsoleLine(message.toString(Charsets.UTF_8), ConsoleLine.Kind.ERROR,
-                    location?.line, location?.path ?: request.relativePath))
-            }
+            failed = true
+            if (stopped) return
+            val location = request.bytecode?.let { AppSourceMap.lookup(it, pc) }
+            val text = message.toString(Charsets.UTF_8)
+            val formatted = if (text.contains("POLICY_REQUEST", ignoreCase = true) && text.contains("os:ag", ignoreCase = true)) {
+                "NPA_DENIED · Ağ erişimi (os:ag) izin verilmedi: $text"
+            } else text
+            listener.onOutput(ConsoleLine(formatted, ConsoleLine.Kind.ERROR, location?.line, location?.path))
         }
 
         override fun submitInput(text: String) = lock.withLock {
-            if (waiting && !stopped && line == null) {
-                line = text
-                listener.onOutput(ConsoleLine("› $text", ConsoleLine.Kind.INPUT))
-                inputChanged.signal()
-            }
+            if (stopped || !waiting) return
+            inputs.addLast(text)
+            inputChanged.signalAll()
         }
-
-        private fun phase(phase: Phase) = lock.withLock { if (!stopped) listener.onPhase(phase) }
 
         override fun setSurface(surface: Surface?, width: Int, height: Int) = Unit
 
@@ -139,30 +180,33 @@ class NativeNopenRuntime : NopenRuntimeBridge {
             if (handle != 0L) NativeCalls.cancel(handle)
             inputChanged.signalAll()
         }
+
+        private fun phase(next: Phase) = lock.withLock { if (!stopped) listener.onPhase(next) }
     }
 
     companion object {
-        fun verify(bytecode: ByteArray, libraries: List<ByteArray>) {
+        private val worker = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "nopen-c11-runtime").apply { isDaemon = true }
+        }
+
+        fun verify(app: ByteArray, libraries: List<ByteArray> = emptyList()) {
             if (!NativeCalls.available) return
             var diagnostic: String? = null
-            val callbacks = object : NativeCallbacks {
+            val handle = NativeCalls.create(object : NativeCallbacks {
                 override fun output(bytes: ByteArray) = Unit
                 override fun input(capacity: Int) = ByteArray(0)
                 override fun error(status: Int, function: Int, pc: Int, message: ByteArray) {
                     diagnostic = message.toString(Charsets.UTF_8)
                 }
-            }
-            val handle = NativeCalls.create(callbacks)
-            check(handle != 0L) { "ABI doğrulayıcı başlatılamadı." }
+            })
+            check(handle != 0L) { "C11 çalışma zamanı başlatılamadı." }
             try {
-                check(NativeCalls.load(handle, bytecode, libraries.toTypedArray())) { diagnostic ?: "ABI doğrulaması başarısız." }
+                check(NativeCalls.load(handle, app, libraries.toTypedArray())) {
+                    diagnostic ?: "C11 çalışma zamanı paketi doğrulayamadı."
+                }
             } finally {
                 NativeCalls.destroy(handle)
             }
         }
-
-
-        // Upstream std_native hooks are process global.
-        private val worker = Executors.newSingleThreadExecutor()
     }
 }

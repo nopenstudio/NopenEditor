@@ -22,10 +22,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import studio.nopen.editor.runtime.AppPolicyInspector
 import studio.nopen.editor.runtime.NativeCalls
 import studio.nopen.editor.runtime.NativeNopenRuntime
+import studio.nopen.editor.runtime.NetAllowRule
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.RuntimeLink
+import studio.nopen.editor.ui.NetworkPermissionDialog
 import studio.nopen.editor.ui.Palette
 import studio.nopen.editor.ui.RunScreen
 import studio.nopen.editor.ui.action
@@ -117,11 +120,14 @@ class RuntimeActivity : ComponentActivity() {
                 setPadding(dp(16), dp(10), dp(16), dp(10))
                 setBackgroundColor(Palette.panel)
                 addView(ImageView(this@RuntimeActivity).apply {
-                    setImageResource(R.drawable.ic_runtime_foreground)
+                    setImageResource(R.drawable.ic_runtime_app)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(48), dp(48)))
-                addView(label(getString(R.string.app_name), 22f).apply {
-                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+                addView(column().apply {
+                    addView(label(getString(R.string.app_name), 22f).apply {
+                        typeface = Typeface.DEFAULT_BOLD
+                    })
+                    addView(label("NopenOS API 3.5 (API 1/2A uyumlu)", 12f, Palette.muted))
                 }, LinearLayout.LayoutParams(-1, -2))
             })
             addView(ScrollView(this@RuntimeActivity).apply {
@@ -146,7 +152,7 @@ class RuntimeActivity : ComponentActivity() {
                 })
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        session = RunScreen(this, NativeNopenRuntime(), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
+        session = RunScreen(this, NativeNopenRuntime(filesDir), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
             showGameTab = false, canJumpToSource = false).apply { visibility = View.GONE }
         root.addView(browser, FrameLayout.LayoutParams(-1, -1))
         root.addView(session, FrameLayout.LayoutParams(-1, -1))
@@ -215,12 +221,47 @@ class RuntimeActivity : ComponentActivity() {
 
     private fun run(app: AppDocument, allowConsole: Boolean) {
         report("${app.name} yükleniyor…")
-        load({ packages.read(app) }) {
-            browser.visibility = View.GONE
-            session.visibility = View.VISIBLE
-            session.start(NopenRuntimeBridge.Request(app.uri.toString(), app.name, "",
-                bytecode = it.app, libraries = it.libraries, allowConsole = allowConsole), false)
+        load({ packages.read(app) }) { loaded ->
+            if (AppPolicyInspector.requestsNetwork(loaded.app, loaded.libraries)) {
+                NetworkPermissionDialog.confirm(
+                    context = this,
+                    packageName = app.name,
+                    suggestedRules = emptyList(),
+                    onAllow = { rules -> launchSession(app, loaded, allowConsole, allowNetwork = true, rules = rules) },
+                    onDeny = {
+                        browser.visibility = View.GONE
+                        session.visibility = View.VISIBLE
+                        session.showPolicyDenied(app.name, "Ağ erişimi (POLICY_REQUEST os:ag) reddedildi.")
+                    },
+                )
+            } else {
+                launchSession(app, loaded, allowConsole, allowNetwork = false, rules = emptyList())
+            }
         }
+    }
+
+    private fun launchSession(
+        app: AppDocument,
+        loaded: PackageFiles,
+        allowConsole: Boolean,
+        allowNetwork: Boolean,
+        rules: List<NetAllowRule>,
+    ) {
+        browser.visibility = View.GONE
+        session.visibility = View.VISIBLE
+        session.start(
+            NopenRuntimeBridge.Request(
+                projectId = app.uri.toString(),
+                relativePath = app.name,
+                source = "",
+                bytecode = loaded.app,
+                libraries = loaded.libraries,
+                allowConsole = allowConsole,
+                allowNetwork = allowNetwork,
+                netAllowRules = rules,
+            ),
+            false,
+        )
     }
 
     private fun showBrowser() {
