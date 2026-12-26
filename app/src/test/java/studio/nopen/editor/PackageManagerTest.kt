@@ -149,7 +149,7 @@ class PackageManagerTest {
             File("../../topluyo-ns/build/topluyo-bot.nbl"),
         ).firstOrNull { it.isFile } ?: File("../topluyo-ns/build/topluyo-bot.nbl")
         val realIndexFile = File(nsPackagesRoot, "index.json")
-        val realManifestFile = File(nsPackagesRoot, "packages/topluyo-bot/0.2.0/manifest.json")
+        val realManifestFile = File(nsPackagesRoot, "packages/topluyo-bot/0.2.1/manifest.json")
 
         val useRealRepos = realIndexFile.isFile && realManifestFile.isFile && topluyoNblFile.isFile
         val nblBytes = if (useRealRepos) topluyoNblFile.readBytes() else "MOCK-TOPLUYO-NBL".toByteArray()
@@ -161,7 +161,7 @@ class PackageManagerTest {
                 .put("schema", 1)
                 .put("id", "topluyo-bot")
                 .put("name", "Topluyo Bot SDK")
-                .put("version", "0.2.0")
+                .put("version", "0.2.1")
                 .put("minOsApi", "3.5")
                 .put("module", "topluyo")
                 .put("namespace", "Topluyo")
@@ -214,7 +214,7 @@ class PackageManagerTest {
                         JSONObject()
                             .put("id", "topluyo-bot")
                             .put("name", "Topluyo Bot SDK")
-                            .put("version", "0.2.0")
+                            .put("version", "0.2.1")
                             .put("minOsApi", "3.5")
                             .put("policies", JSONArray().put("os:ag"))
                             .put("repo", "https://github.com/nopenstudio/topluyo-ns")
@@ -222,7 +222,7 @@ class PackageManagerTest {
                             .put("sha256", expectedSha)
                             .put("protocolStatus", "LIVE_VERIFIED")
                             .put("summary", "Topluyo Bot SDK")
-                            .put("manifestPath", "packages/topluyo-bot/0.2.0/manifest.json"),
+                            .put("manifestPath", "packages/topluyo-bot/0.2.1/manifest.json"),
                     ),
                 )
                 .toString()
@@ -230,7 +230,7 @@ class PackageManagerTest {
 
         server
             .route("/index.json") { MockHttpResponse(200, indexJson.toByteArray(Charsets.UTF_8)) }
-            .route("/packages/topluyo-bot/0.2.0/manifest.json") { MockHttpResponse(200, manifestRaw.toByteArray(Charsets.UTF_8)) }
+            .route("/packages/topluyo-bot/0.2.1/manifest.json") { MockHttpResponse(200, manifestRaw.toByteArray(Charsets.UTF_8)) }
             .route("/artifacts/topluyo-bot.nbl") { MockHttpResponse(200, nblBytes) }
             .route("/artifacts/topluyo-bot-0.3.0.nbl") { MockHttpResponse(200, nblV2Bytes) }
             .start()
@@ -245,7 +245,7 @@ class PackageManagerTest {
             val fetched = manager.fetchCatalog(catalogUrl)
             assertFalse(fetched.fromCache)
             val pkg = fetched.index.packages.single { it.id == "topluyo-bot" }
-            assertEquals("0.2.0", pkg.version)
+            assertEquals("0.2.1", pkg.version)
             assertEquals("3.5", pkg.minOsApi)
             assertEquals(listOf("os:ag"), pkg.policies)
             assertEquals(expectedSha, pkg.sha256)
@@ -264,7 +264,7 @@ class PackageManagerTest {
             val manifest = ProjectManifest.parse(workspace.sourceSnapshot(ProjectManifest.FILE_NAME))
             val dep = manifest.dependencies["topluyo-bot"]
             assertNotNull(dep)
-            assertEquals("0.2.0", dep!!.version)
+            assertEquals("0.2.1", dep!!.version)
             assertEquals(expectedSha, dep.sha256)
             assertTrue("os:ag" in dep.policies)
             assertTrue("os:ag" in manifest.policies)
