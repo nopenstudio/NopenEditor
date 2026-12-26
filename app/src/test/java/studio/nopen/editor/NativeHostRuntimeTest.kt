@@ -6,12 +6,24 @@ import studio.nopen.editor.compiler.CanonicalCompilerCalls
 import studio.nopen.editor.compiler.MobileCompiler
 import studio.nopen.editor.compiler.lessons
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.file.Files
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Base64
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocketFactory
+import studio.nopen.editor.project.api35Examples
 import studio.nopen.editor.project.nsDemoSource
+import studio.nopen.editor.project.bclExamples
+import studio.nopen.editor.runtime.AppPolicyInspector
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NativeCalls
 import studio.nopen.editor.runtime.NativeCallbacks
 import studio.nopen.editor.runtime.NativeNopenRuntime
+import studio.nopen.editor.runtime.NetAllowRule
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
 import java.util.concurrent.LinkedBlockingQueue
@@ -171,7 +183,8 @@ class NativeHostRuntimeTest {
     }
 
     private fun compileCanonical(source: String, table: String, library: String? = null,
-        allowConsole: Boolean = false): Pair<ByteArray, List<ByteArray>> = withProject(source, table, library, allowConsole) { folder ->
+        allowConsole: Boolean = false, sdk: Boolean = false): Pair<ByteArray, List<ByteArray>> =
+        withProject(source, table, library, allowConsole, sdk) { folder ->
         val (status, diagnostics) = compileInPlace(folder)
         check(status == 0) { diagnostics.ifEmpty { "Compiler status $status" } }
         val output = File(folder, "build").listFiles().orEmpty()
@@ -185,7 +198,7 @@ class NativeHostRuntimeTest {
     }
 
     private fun <T> withProject(source: String, table: String, library: String? = null,
-        allowConsole: Boolean = false, test: (File) -> T): T {
+        allowConsole: Boolean = false, sdk: Boolean = false, test: (File) -> T): T {
         val folder = Files.createTempDirectory("nopen-canonical-host-").toFile()
         try {
             val policies = if (allowConsole) """["sys:konsol:7"]""" else "[]"
@@ -200,9 +213,140 @@ class NativeHostRuntimeTest {
             val fixture = File(folder, "Runtime/fixtures/std_native.npm2")
             checkNotNull(fixture.parentFile).mkdirs()
             File(checkNotNull(System.getProperty("nopen.host.fixture"))).copyTo(fixture)
+            if (sdk) {
+                val kit = File(checkNotNull(System.getProperty("nopen.host.sdk")))
+                val destination = File(folder, "nopen-sdk").apply { mkdir() }
+                kit.listFiles().orEmpty().filter { it.extension == "npm2" || it.name == "api35.editor.json" }
+                    .forEach { it.copyTo(File(destination, it.name)) }
+            }
             return test(folder)
         } finally {
             folder.deleteRecursively()
+        }
+    }
+
+    @Test fun bootstrappedSdkCompilesTwoTemplatesAndAll224NativeDescriptors() {
+        val kit = File(checkNotNull(System.getProperty("nopen.host.sdk")))
+        val providers = org.json.JSONObject(File(kit, "api35.editor.json").readText()).getJSONObject("providers")
+        assertEquals(16, providers.length())
+        assertEquals(224, providers.keys().asSequence().sumOf { providers.getJSONArray(it).length() })
+        assertEquals(34, providers.getJSONArray("os.ag").length())
+
+        val cCounts = NativeCalls.sdkCounts()
+        assertEquals(2, cCounts.size)
+        assertEquals("C11 registered providers", 16, cCounts[0])
+        assertEquals("C11 registered verbs", 224, cCounts[1])
+        assertTrue(
+            "Unexpected TLS backend: ${NativeCalls.tlsBackendName()}",
+            NativeCalls.tlsBackendName().contains("SSLEngine", ignoreCase = true),
+        )
+
+        for ((index, example) in bclExamples.withIndex()) {
+            val (app, _) = compileCanonical(example.source, "", sdk = true)
+            val events = Events()
+            NativeNopenRuntime().start(NopenRuntimeBridge.Request("template", "main.ns", "", bytecode = app), events).use {
+                assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
+                val output = events.lines.map { it.text.trim() }
+                assertEquals(if (index == 0) "IŞIK" else "sonuç=geçti", output.first())
+                if (index == 1) assertTrue(output[1].toLong() >= 0)
+            }
+        }
+
+        // Verify API 3.5 HTTP/WebSocket template compiles cleanly and requests POLICY_REQUEST os:ag
+        val (api35App, _) = compileCanonical(api35Examples.first().source, "", sdk = true)
+        assertTrue(AppPolicyInspector.requestsNetwork(api35App))
+    }
+
+    @Test fun fileAndStoreShareOnlyThisProjectsPrivateSaveRoot() {
+        val filesDir = Files.createTempDirectory("nopen-files-dir-").toFile()
+        try {
+            val runtime = NativeNopenRuntime(filesDir)
+            val prefix = "Alan: Kayıt Yetkisi >> Dosya'daki KayıtlarıAç."
+            val good = prefix + "\n" + """
+                Alan, "örnek.txt", "içerik" >> Dosya'daki Kaydet.
+                Depo Alanı: Kayıt Yetkisi, "veri.nkv" >> Depo'daki Aç.
+                İçerik: "değer" ile Bayt'taki Metinden.
+                Depo Alanı, "anahtar", İçerik >> Depo'daki Koy.
+                Depo Alanı >> Depo'daki TopluKaydet.
+                Depo Alanı >> Depo'daki Kapat.
+                Alan, "örnek.txt" >> Dosya'daki Oku tut.
+            """.trimIndent()
+            val (valid, _) = compileCanonical(good, "", sdk = true)
+            val request = NopenRuntimeBridge.Request("../proje", "main.ns", "", bytecode = valid)
+            val events = Events()
+            runtime.start(request, events).use {
+                assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
+                assertEquals("içerik", events.lines.single().text)
+            }
+            val sandbox = File(filesDir, "nopen-sandbox").listFiles()!!.single()
+            assertEquals(64, sandbox.name.length)
+            val save = File(sandbox, "save")
+            assertEquals("içerik", File(save, "örnek.txt").readText())
+            assertEquals("NKV1", File(save, "veri.nkv").readBytes().copyOf(4).toString(Charsets.UTF_8))
+
+            val assets = File(sandbox, "assets")
+            File(assets, "örnek.txt").writeText("salt okunur")
+            val (read, _) = compileCanonical("""
+                Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.
+                Varlık, "örnek.txt" >> Dosya'daki VarlıkOku tut.
+            """.trimIndent(), "", sdk = true)
+            val found = Events()
+            runtime.start(request.copy(bytecode = read), found).use {
+                assertEquals(found.lines.toString(), Phase.COMPLETED, found.done.poll(3, TimeUnit.SECONDS))
+                assertEquals("salt okunur", found.lines.single().text)
+            }
+            val isolated = Events()
+            runtime.start(request.copy(projectId = "other project", bytecode = read), isolated).use {
+                assertEquals(Phase.EXECUTION_ERROR, isolated.done.poll(3, TimeUnit.SECONDS))
+            }
+
+            val outside = File(filesDir, "outside").apply { writeText("sınır") }
+            Files.createSymbolicLink(File(save, "bağ").toPath(), outside.toPath())
+            Files.createSymbolicLink(File(assets, "bağ").toPath(), outside.toPath())
+            val blocked = listOf(
+                prefix + "\nAlan, \"../outside\", \"yaz\" >> Dosya'daki Kaydet.",
+                prefix + "\nAlan, \"bağ\", \"yaz\" >> Dosya'daki Kaydet.",
+                "Kayıt Yetkisi, \"../outside\" >> Depo'daki Aç.",
+                "Kayıt Yetkisi, \"bağ\" >> Depo'daki Aç.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.\nVarlık, \"bağ\" >> Dosya'daki VarlıkOku tut.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.\nVarlık, \"örnek.txt\", \"yaz\" >> Dosya'daki Kaydet.",
+            )
+            for (source in blocked) {
+                val (app, _) = compileCanonical(source, "", sdk = true)
+                val denied = Events()
+                runtime.start(request.copy(bytecode = app), denied).use {
+                    assertEquals(denied.lines.toString(), Phase.EXECUTION_ERROR, denied.done.poll(3, TimeUnit.SECONDS))
+                }
+            }
+            assertEquals("sınır", outside.readText())
+            assertEquals("salt okunur", File(assets, "örnek.txt").readText())
+            assertFalse(File(sandbox, "outside").exists())
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
+
+    @Test fun stopInterruptsNativeWaitAndPbkdf2() {
+        val calls = listOf(
+            "120000 >> Zaman'daki Bekle.",
+            """
+                Parola: "uzun parola" >> Bayt'taki Metinden.
+                Tuz: "bir tuz" >> Bayt'taki Metinden.
+                Parola, Tuz, 9000000, 32 >> Kripto'daki PBKDF2HMACSHA256.
+            """.trimIndent()
+        )
+        for (call in calls) {
+            val (app, _) = compileCanonical("\"başladı\" >> yazdır.\n$call\n9 tut.", "", sdk = true)
+            val events = Events()
+            NativeNopenRuntime().start(NopenRuntimeBridge.Request("stop", "main.ns", "", bytecode = app), events).use {
+                assertEquals("başladı", events.lines.poll(3, TimeUnit.SECONDS)?.text?.trim())
+                assertNull(events.done.poll(50, TimeUnit.MILLISECONDS))
+                it.close()
+            }
+            val next = Events()
+            NativeNopenRuntime().start(request("2 tut."), next).use {
+                assertEquals(Phase.COMPLETED, next.done.poll(1, TimeUnit.SECONDS))
+            }
         }
     }
 
@@ -254,6 +398,454 @@ class NativeHostRuntimeTest {
         } finally {
             NativeCalls.destroy(handle)
         }
+    }
+
+    @Test fun api35NetworkDefaultDenyAndAllowlistEnforced() {
+        val server = LocalTestServer()
+            .route("/ping") {
+                MockHttpResponse(200, "MERHABA-35".toByteArray(Charsets.UTF_8), mapOf("X-Nopen" to "ok"))
+            }
+            .start()
+        try {
+            val port = server.port
+            val source = """
+                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                İstek: Oturum, "GET", "http://127.0.0.1:$port/ping" >> HTTP'deki İstekOluştur.
+                Yanıt: İstek >> HTTP'deki Gönder.
+                (Yanıt >> HTTP'deki DurumKodu) tut.
+                (Yanıt >> HTTP'deki Gövde) tut.
+                Yanıt >> HTTP'deki Kapat.
+                İstek >> HTTP'deki Kapat.
+                Oturum >> Ağ'daki Kapat.
+            """.trimIndent()
+            val (app, _) = compileCanonical(source, "", sdk = true)
+            assertTrue(AppPolicyInspector.requestsNetwork(app))
+
+            // 1. Default deny when allowNetwork = false
+            val denied = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request("net-deny", "main.ns", "", bytecode = app, allowNetwork = false),
+                denied,
+            ).use {
+                assertEquals(denied.lines.toString(), Phase.EXECUTION_ERROR, denied.done.poll(5, TimeUnit.SECONDS))
+                assertTrue(
+                    denied.lines.toString(),
+                    denied.lines.any { it.text.contains("NPA_DENIED") || it.text.contains("POLICY_REQUEST") },
+                )
+            }
+
+            // 2. Denied when allowNetwork = true but allowlist points to different port
+            val wrongPort = if (port == 65535) 65534 else port + 1
+            val wrongAllow = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request(
+                    "net-wrong-port", "main.ns", "", bytecode = app,
+                    allowNetwork = true, netAllowRules = listOf(NetAllowRule("127.0.0.1", wrongPort)),
+                ),
+                wrongAllow,
+            ).use {
+                assertEquals(wrongAllow.lines.toString(), Phase.EXECUTION_ERROR, wrongAllow.done.poll(5, TimeUnit.SECONDS))
+            }
+
+            // 3. Explicit --net-allow 127.0.0.1:<port> succeeds
+            val allowed = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request(
+                    "net-ok", "main.ns", "", bytecode = app,
+                    allowNetwork = true, netAllowRules = listOf(NetAllowRule("127.0.0.1", port)),
+                ),
+                allowed,
+            ).use {
+                assertEquals(allowed.lines.toString(), Phase.COMPLETED, allowed.done.poll(5, TimeUnit.SECONDS))
+                val out = allowed.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
+                assertEquals(listOf("200", "MERHABA-35"), out)
+            }
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test fun api35LoopbackWebSocketPass() {
+        val serverSocket = ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val port = serverSocket.localPort
+        val serverThread = Thread {
+            try {
+                serverSocket.accept().use { client ->
+                    val input = client.getInputStream()
+                    val output = client.getOutputStream()
+                    val reqBuf = StringBuilder()
+                    val lineBytes = java.io.ByteArrayOutputStream()
+                    while (!reqBuf.endsWith("\r\n\r\n")) {
+                        val b = input.read()
+                        if (b < 0) return@use
+                        reqBuf.append(b.toChar())
+                    }
+                    val key = Regex("(?i)Sec-WebSocket-Key:\\s*([^\\r\\n]+)").find(reqBuf)?.groupValues?.get(1)?.trim()
+                        ?: return@use
+                    val accept = Base64.getEncoder().encodeToString(
+                        MessageDigest.getInstance("SHA-1")
+                            .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII))
+                    )
+                    output.write(
+                        ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                            "Sec-WebSocket-Accept: $accept\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                    )
+                    output.flush()
+                    // Read masked client text frame
+                    val b0 = input.read()
+                    val b1 = input.read()
+                    if (b0 < 0 || b1 < 0) return@use
+                    val masked = (b1 and 0x80) != 0
+                    val len = b1 and 0x7F
+                    val mask = ByteArray(4)
+                    if (masked) {
+                        for (i in 0 until 4) mask[i] = input.read().toByte()
+                    }
+                    val payload = ByteArray(len)
+                    for (i in 0 until len) {
+                        val raw = input.read()
+                        payload[i] = if (masked) (raw xor (mask[i % 4].toInt() and 0xFF)).toByte() else raw.toByte()
+                    }
+                    val echo = ("YANKI:" + payload.toString(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+                    // Send unmasked server text frame
+                    output.write(0x81)
+                    output.write(echo.size)
+                    output.write(echo)
+                    output.flush()
+                    // Send clean close frame (1000) after client reads or closes
+                    Thread.sleep(200)
+                    output.write(byteArrayOf(0x88.toByte(), 0x02, 0x03, 0xE8.toByte()))
+                    output.flush()
+                    lineBytes.close()
+                }
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val source = """
+                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                Ws: Oturum, "ws://127.0.0.1:$port/chat", "", 5000 >> WebSocket'teki Bağlan.
+                Ws, "selam" >> WebSocket'teki MetinGönder.
+                Olay: Ws, 5000 >> WebSocket'teki Bekle.
+                Olay tut.
+                Mesaj: Ws, 5000 >> WebSocket'teki Al.
+                Mesaj tut.
+                Ws, 1000, "bitti" >> WebSocket'teki Kapat.
+                Oturum >> Ağ'daki Kapat.
+            """.trimIndent()
+            val (app, _) = compileCanonical(source, "", sdk = true)
+            val events = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request(
+                    "ws-ok", "main.ns", "", bytecode = app,
+                    allowNetwork = true, netAllowRules = listOf(NetAllowRule("127.0.0.1", port)),
+                ),
+                events,
+            ).use {
+                assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+                val out = events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
+                assertEquals(listOf("1", "YANKI:selam"), out)
+            }
+        } finally {
+            serverSocket.close()
+            serverThread.join(1000)
+        }
+    }
+
+    @Test fun api35TlsAndroidJniVerifiesCertRejectsUntrustedAndEnforcesF1AndF2() {
+        val work = Files.createTempDirectory("nopen-tls-test-").toFile()
+        try {
+            val keyFile = File(work, "server.key")
+            val certFile = File(work, "server.crt")
+            val p12File = File(work, "server.p12")
+            val otherCertFile = File(work, "other.crt")
+            val otherKeyFile = File(work, "other.key")
+
+            fun exec(vararg cmd: String) {
+                val p = ProcessBuilder(*cmd).redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                assertTrue("Command failed: ${cmd.joinToString(" ")}\n$out", p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0)
+            }
+            exec(
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", keyFile.path, "-out", certFile.path, "-days", "1",
+                "-subj", "/CN=localhost",
+                "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            )
+            exec(
+                "openssl", "pkcs12", "-export", "-in", certFile.path, "-inkey", keyFile.path,
+                "-out", p12File.path, "-passout", "pass:testpass",
+            )
+            exec(
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", otherKeyFile.path, "-out", otherCertFile.path, "-days", "1",
+                "-subj", "/CN=other.invalid",
+            )
+
+            val ks = KeyStore.getInstance("PKCS12").apply {
+                p12File.inputStream().use { load(it, "testpass".toCharArray()) }
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(ks, "testpass".toCharArray())
+            }
+            val sslCtx = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
+
+            val plainServer = LocalTestServer()
+                .route("/downgraded") { MockHttpResponse(200, "PLAIN".toByteArray()) }
+                .start()
+
+            val httpsServer = LocalTestServer(sslCtx)
+                .route("/secure") { MockHttpResponse(200, "TLS-OK-35".toByteArray(Charsets.UTF_8)) }
+                .route("/downgrade") {
+                    MockHttpResponse(302, ByteArray(0), mapOf("Location" to "http://127.0.0.1:${plainServer.port}/downgraded"))
+                }
+                .start()
+
+            // F1: Raw TCP server wrapped in server-mode SSLSocket (autoClose=false) that drops raw TCP FIN
+            // WITHOUT calling sslSock.close(), ensuring NO TLS close_notify alert is ever sent!
+            val f1Server = ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+            val f1Port = f1Server.localPort
+            val f1Thread = Thread {
+                try {
+                    val raw = f1Server.accept()
+                    val sslSock = sslCtx.socketFactory.createSocket(raw, raw.inetAddress.hostAddress, raw.port, false) as javax.net.ssl.SSLSocket
+                    sslSock.useClientMode = false
+                    sslSock.startHandshake()
+                    val req = ByteArray(1024)
+                    sslSock.inputStream.read(req)
+                    val resp = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nPARTIAL-TRUNCATED".toByteArray(Charsets.US_ASCII)
+                    sslSock.outputStream.write(resp)
+                    sslSock.outputStream.flush()
+                    // Close raw TCP stream directly without TLS close_notify -> genuine F1 truncation!
+                    raw.shutdownOutput()
+                    raw.close()
+                } catch (_: Exception) {
+                }
+            }.apply { isDaemon = true; start() }
+
+            try {
+                val httpsPort = httpsServer.port
+                val caPem = certFile.readBytes()
+                val wrongCaPem = otherCertFile.readBytes()
+
+                val okSource = """
+                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/secure" >> HTTP'deki İstekOluştur.
+                    Yanıt: İstek >> HTTP'deki Gönder.
+                    (Yanıt >> HTTP'deki DurumKodu) tut.
+                    (Yanıt >> HTTP'deki Gövde) tut.
+                    Yanıt >> HTTP'deki Kapat.
+                    İstek >> HTTP'deki Kapat.
+                    Oturum >> Ağ'daki Kapat.
+                """.trimIndent()
+                val (okApp, _) = compileCanonical(okSource, "", sdk = true)
+
+                // 1. Real TLS 1.2/1.3 HTTPS with trusted CA PEM -> PASS
+                val okEvents = Events()
+                NativeNopenRuntime().start(
+                    NopenRuntimeBridge.Request(
+                        "tls-ok", "main.ns", "", bytecode = okApp,
+                        allowNetwork = true,
+                        netAllowRules = listOf(NetAllowRule("127.0.0.1", httpsPort)),
+                        netCaPem = caPem,
+                    ),
+                    okEvents,
+                ).use {
+                    assertEquals(okEvents.lines.toString(), Phase.COMPLETED, okEvents.done.poll(5, TimeUnit.SECONDS))
+                    val out = okEvents.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
+                    assertEquals(listOf("200", "TLS-OK-35"), out)
+                }
+
+                // 2. Untrusted CA PEM -> REJECT
+                val badCaEvents = Events()
+                NativeNopenRuntime().start(
+                    NopenRuntimeBridge.Request(
+                        "tls-bad-ca", "main.ns", "", bytecode = okApp,
+                        allowNetwork = true,
+                        netAllowRules = listOf(NetAllowRule("127.0.0.1", httpsPort)),
+                        netCaPem = wrongCaPem,
+                    ),
+                    badCaEvents,
+                ).use {
+                    assertEquals(badCaEvents.lines.toString(), Phase.EXECUTION_ERROR, badCaEvents.done.poll(5, TimeUnit.SECONDS))
+                }
+
+                // 3. F2: HTTPS -> HTTP redirect downgrade -> REJECT even if both ports are allowlisted
+                val f2Source = """
+                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/downgrade" >> HTTP'deki İstekOluştur.
+                    Yanıt: İstek >> HTTP'deki Gönder.
+                    (Yanıt >> HTTP'deki Gövde) tut.
+                """.trimIndent()
+                val (f2App, _) = compileCanonical(f2Source, "", sdk = true)
+                val f2Events = Events()
+                NativeNopenRuntime().start(
+                    NopenRuntimeBridge.Request(
+                        "tls-f2", "main.ns", "", bytecode = f2App,
+                        allowNetwork = true,
+                        netAllowRules = listOf(
+                            NetAllowRule("127.0.0.1", httpsPort),
+                            NetAllowRule("127.0.0.1", plainServer.port),
+                        ),
+                        netCaPem = caPem,
+                    ),
+                    f2Events,
+                ).use {
+                    assertEquals(f2Events.lines.toString(), Phase.EXECUTION_ERROR, f2Events.done.poll(5, TimeUnit.SECONDS))
+                }
+
+                // 4. F1: Unclean TCP EOF without TLS close_notify -> REJECT
+                val f1Source = """
+                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$f1Port/" >> HTTP'deki İstekOluştur.
+                    Yanıt: İstek >> HTTP'deki Gönder.
+                    (Yanıt >> HTTP'deki Gövde) tut.
+                """.trimIndent()
+                val (f1App, _) = compileCanonical(f1Source, "", sdk = true)
+                val f1Events = Events()
+                NativeNopenRuntime().start(
+                    NopenRuntimeBridge.Request(
+                        "tls-f1", "main.ns", "", bytecode = f1App,
+                        allowNetwork = true,
+                        netAllowRules = listOf(NetAllowRule("127.0.0.1", f1Port)),
+                        netCaPem = caPem,
+                    ),
+                    f1Events,
+                ).use {
+                    assertEquals(f1Events.lines.toString(), Phase.EXECUTION_ERROR, f1Events.done.poll(5, TimeUnit.SECONDS))
+                }
+            } finally {
+                httpsServer.close()
+                plainServer.close()
+                f1Server.close()
+                f1Thread.join(1000)
+            }
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    @Test fun api35CancelFlagInterruptsActiveHttpAndWebSocket() {
+        // 1. Hanging HTTP server (accepts socket, stalls forever until closed)
+        val stallHttp = ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val httpPort = stallHttp.localPort
+        val stallClients = mutableListOf<java.net.Socket>()
+        val httpThread = Thread {
+            try {
+                val s = stallHttp.accept()
+                synchronized(stallClients) { stallClients += s }
+                Thread.sleep(30_000)
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        // 2. Idle WebSocket server (completes handshake, sends nothing so WebSocket.Bekle blocks)
+        val idleWs = ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val wsPort = idleWs.localPort
+        val wsThread = Thread {
+            try {
+                idleWs.accept().use { client ->
+                    val input = client.getInputStream()
+                    val output = client.getOutputStream()
+                    val req = StringBuilder()
+                    while (!req.endsWith("\r\n\r\n")) {
+                        val b = input.read()
+                        if (b < 0) return@use
+                        req.append(b.toChar())
+                    }
+                    val key = Regex("(?i)Sec-WebSocket-Key:\\s*([^\\r\\n]+)").find(req)?.groupValues?.get(1)?.trim() ?: return@use
+                    val accept = Base64.getEncoder().encodeToString(
+                        MessageDigest.getInstance("SHA-1")
+                            .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray(Charsets.US_ASCII))
+                    )
+                    output.write(
+                        ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                            "Sec-WebSocket-Accept: $accept\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                    )
+                    output.flush()
+                    Thread.sleep(30_000)
+                }
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val httpSource = """
+                "http-basladi" >> yazdır.
+                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                İstek: Oturum, "GET", "http://127.0.0.1:$httpPort/stall" >> HTTP'deki İstekOluştur.
+                İstek, 30000 >> HTTP'deki ZamanAşımıAyarla.
+                Yanıt: İstek >> HTTP'deki Gönder.
+                9 tut.
+            """.trimIndent()
+            val (httpApp, _) = compileCanonical(httpSource, "", sdk = true)
+            val httpEvents = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request(
+                    "cancel-http", "main.ns", "", bytecode = httpApp,
+                    allowNetwork = true, netAllowRules = listOf(NetAllowRule("127.0.0.1", httpPort)),
+                ),
+                httpEvents,
+            ).use { session ->
+                assertEquals("http-basladi", httpEvents.lines.poll(3, TimeUnit.SECONDS)?.text?.trim())
+                Thread.sleep(80)
+                session.close()
+            }
+            // Runtime worker must be immediately free to execute the next program!
+            val afterHttp = Events()
+            NativeNopenRuntime().start(request("2 tut."), afterHttp).use {
+                assertEquals(Phase.COMPLETED, afterHttp.done.poll(2, TimeUnit.SECONDS))
+            }
+
+            val wsSource = """
+                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
+                Ws: Oturum, "ws://127.0.0.1:$wsPort/idle", "", 5000 >> WebSocket'teki Bağlan.
+                "ws-basladi" >> yazdır.
+                Olay: Ws, 30000 >> WebSocket'teki Bekle.
+                9 tut.
+            """.trimIndent()
+            val (wsApp, _) = compileCanonical(wsSource, "", sdk = true)
+            val wsEvents = Events()
+            NativeNopenRuntime().start(
+                NopenRuntimeBridge.Request(
+                    "cancel-ws", "main.ns", "", bytecode = wsApp,
+                    allowNetwork = true, netAllowRules = listOf(NetAllowRule("127.0.0.1", wsPort)),
+                ),
+                wsEvents,
+            ).use { session ->
+                assertEquals("ws-basladi", wsEvents.lines.poll(3, TimeUnit.SECONDS)?.text?.trim())
+                Thread.sleep(80)
+                session.close()
+            }
+            val afterWs = Events()
+            NativeNopenRuntime().start(request("3 tut."), afterWs).use {
+                assertEquals(Phase.COMPLETED, afterWs.done.poll(2, TimeUnit.SECONDS))
+            }
+        } finally {
+            synchronized(stallClients) { stallClients.forEach { runCatching { it.close() } } }
+            stallHttp.close()
+            idleWs.close()
+            httpThread.interrupt()
+            wsThread.interrupt()
+        }
+    }
+
+    @Test fun api35CanonicalCompilerLinksRealTopluyoBotNbl() {
+        val realNbl = listOf(
+            File("../topluyo-ns/build/topluyo-bot.nbl"),
+            File("../../topluyo-ns/build/topluyo-bot.nbl"),
+        ).firstOrNull { it.isFile } ?: return
+        val nblBytes = realNbl.readBytes()
+        val appBytes = withProject(api35Examples[1].source, "", sdk = true) { folder ->
+            val libs = File(folder, "libs").apply { mkdir() }
+            File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
+            val (status, diagnostics) = compileInPlace(folder)
+            assertEquals("Failed to compile Topluyo Bot template with topluyo-bot.nbl: $diagnostics", 0, status)
+            File(folder, "build/merhaba.app").readBytes()
+        }
+        assertTrue(AppPolicyInspector.requestsNetwork(appBytes, listOf(nblBytes)))
+        NativeNopenRuntime.verify(appBytes, listOf(nblBytes))
     }
 
     private fun request(source: String) = NopenRuntimeBridge.Request("test", "src/main.ns", source,

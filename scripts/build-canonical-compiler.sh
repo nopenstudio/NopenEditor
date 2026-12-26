@@ -21,6 +21,19 @@ for original, android in (
     ("internal static class ProjectCli", "internal static partial class ProjectCli"),
     ("JsonSerializer.Deserialize<ProjectManifest>(json, CompactJson)",
      "JsonSerializer.Deserialize(json, AndroidManifestJson.Default.ProjectManifest)"),
+    ("var libOutputs = new List<string>();", "var sdk = ReadAndroidSdk(projectDir);\n        var libOutputs = new List<string>();"),
+    ("CompilationProviders.Resolve(modName, libOutputs, [], entryImports)",
+     "CompilationProviders.Resolve(modName, libOutputs, sdk.Manifests, entryImports.Concat(sdk.Imports).ToArray(), hostRefSelections: sdk.HostRefs)"),
+    ("var nativeManifests = new List<string>();", "var nativeManifests = new List<string>(sdk.Manifests);"),
+    ("var hostRefs = new List<HostRefSelection>();", "var hostRefs = new List<HostRefSelection>(sdk.HostRefs);"),
+    ("CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,",
+     "CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports.Concat(sdk.Imports).ToArray(),"),
+    ("AppEmitter.Write(stream, compiledLib.Program!, libSrc, modName)",
+     "AppEmitter.Write(stream, CompactSdkReferences(compiledLib.Program!), libSrc, modName)"),
+    ("AppEmitter.Write(stream, compiled.Program!, entrySrc, appModule)",
+     "AppEmitter.Write(stream, CompactSdkReferences(compiled.Program!), entrySrc, appModule)"),
+    ("var libFiles = Directory.EnumerateFiles(realLibsDir, \"*.ns\", SearchOption.TopDirectoryOnly)",
+     "RegisterPrecompiledLibraries(realLibsDir, projectDir, libOutputs, entryImports);\n            var libFiles = Directory.EnumerateFiles(realLibsDir, \"*.ns\", SearchOption.TopDirectoryOnly)"),
 ):
     if text.count(original) != 1:
         raise SystemExit(f"Canonical compiler integration contract changed: {original}")
@@ -65,6 +78,10 @@ test "$(git -C "$unicode_checkout" rev-parse HEAD)" = "$unicode_revision"
 mkdir -p "$work/assets"
 cp "$unicode_checkout/LICENSE.md" "$work/assets/utf8proc-LICENSE.md"
 cp .nopenscript/Runtime/fixtures/std_native.npm2 "$work/assets/"
+sdk="$PWD/shared/src/main/cpp/nopenos/sdk"
+rm -rf "$work/assets/nopen-sdk"
+mkdir -p "$work/assets/nopen-sdk"
+cp "$sdk"/api35.editor.json "$sdk"/os.*.npm2 "$work/assets/nopen-sdk/"
 build_unicode() {
     local rid="$1" compiler="$2" archiver="$3"
     mkdir -p "$work/unicode/$rid"
@@ -100,3 +117,4 @@ for pair in 'android-x64 x86_64 x86_64' 'android-arm64 arm64-v8a aarch64'; do
     cp "$work/publish/$rid/libnopen_compiler.so" "$work/jniLibs/$abi/"
 done
 cp scripts/nopenscript-revision "$work/.compiler-revision"
+cp scripts/nopenos-revision "$work/.sdk-revision"

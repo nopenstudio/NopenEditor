@@ -10,8 +10,8 @@ android {
         applicationId = "studio.nopen.runner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -19,7 +19,7 @@ android {
     }
     lint {
         warningsAsErrors = true
-        disable += setOf("AndroidGradlePluginVersion", "GradleDependency")
+        disable += setOf("AndroidGradlePluginVersion", "GradleDependency", "OldTargetApi")
     }
     testOptions.unitTests {
         isIncludeAndroidResources = true

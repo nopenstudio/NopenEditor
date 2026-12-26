@@ -10,6 +10,10 @@ if (withRuntime) {
     check(runtimeRevision.readText().trim() == expectedRevision) {
         "Unexpected Nopen Runtime. Re-sync the pinned NopenScript sources."
     }
+    check(file("src/main/cpp/nopenos/.nopen-revision").takeIf { it.isFile }?.readText()?.trim() ==
+        rootProject.file("scripts/nopenos-revision").readText().trim()) {
+        "Unexpected NopenOS API sources. Run scripts/sync-runtime.sh."
+    }
 }
 
 android {
@@ -26,7 +30,7 @@ android {
         }
     }
     if (withRuntime) {
-        ndkVersion = "27.2.12479018"
+        ndkVersion = providers.gradleProperty("nopen.ndkVersion").orElse("27.2.12479018").get()
         externalNativeBuild.cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"

@@ -15,6 +15,9 @@ interface NopenRuntimeBridge {
         val bytecode: ByteArray? = null,
         val libraries: List<ByteArray> = emptyList(),
         val allowConsole: Boolean = false,
+        val allowNetwork: Boolean = false,
+        val netAllowRules: List<NetAllowRule> = emptyList(),
+        val netCaPem: ByteArray? = null,
     )
 
     val backendName: String
@@ -25,6 +28,7 @@ interface NopenRuntimeBridge {
         fun onOutput(line: ConsoleLine)
         fun onInputRequested(waiting: Boolean)
         fun onPhase(phase: Phase)
+        fun onClear() = Unit
         fun onMeasuredFps(framesPerSecond: Int?) = Unit
     }
 

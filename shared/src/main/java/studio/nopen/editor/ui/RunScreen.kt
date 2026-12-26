@@ -69,7 +69,7 @@ class RunScreen(
     }
     private val send = context.action("➤", background = Palette.accent, size = 20f, radius = 12) { submit() }
         .apply { contentDescription = "Gönder" }
-    private val stopButton = context.action("■", background = Palette.accent, size = 18f, radius = 12) { stop() }
+    private val stopButton = context.action("■ Durdur", background = Palette.accent, size = 14f, horizontalPadding = 12, radius = 12) { stop() }
         .apply { contentDescription = "Durdur" }
     private val restartButton = context.action("↻", size = 18f) {
         val request = lastRequest
@@ -101,7 +101,7 @@ class RunScreen(
             source.ellipsize = TextUtils.TruncateAt.MIDDLE
             addView(source, LayoutParams(0, -1, 1f).apply { marginEnd = context.dp(10) })
             addView(restartButton, LayoutParams(context.dp(48), context.dp(48)))
-            addView(stopButton, LayoutParams(context.dp(48), context.dp(48)))
+            addView(stopButton, LayoutParams(-2, context.dp(48)))
         }, LayoutParams(-1, context.dp(63)))
         if (showGameTab) addView(context.row().apply {
             setBackgroundColor(Palette.panel)
@@ -161,15 +161,18 @@ class RunScreen(
             private val pending = ConsoleBuffer()
             private val pendingLock = Any()
             private var drainScheduled = false
+            private var outputEpoch = 0
 
             override fun onOutput(line: ConsoleLine) {
-                synchronized(pendingLock) {
+                val epoch = synchronized(pendingLock) {
                     pending.append(line)
                     if (drainScheduled) return
                     drainScheduled = true
+                    outputEpoch
                 }
                 postCurrent(ticket) {
                     val batch = synchronized(pendingLock) {
+                        if (epoch != outputEpoch) return@postCurrent
                         drainScheduled = false
                         pending.snapshot().also { pending.clear() }
                     }
@@ -178,6 +181,18 @@ class RunScreen(
             }
 
             override fun onInputRequested(waiting: Boolean) = postCurrent(ticket) { setInputEnabled(waiting) }
+
+            override fun onClear() {
+                synchronized(pendingLock) {
+                    outputEpoch++
+                    pending.clear()
+                    drainScheduled = false
+                }
+                postCurrent(ticket) {
+                    buffer.clear()
+                    renderConsole()
+                }
+            }
 
             override fun onPhase(phase: Phase) = postCurrent(ticket) { updatePhase(phase) }
 
@@ -200,6 +215,17 @@ class RunScreen(
         buffer.clear()
         append(ConsoleLine(message, ConsoleLine.Kind.ERROR, line, path))
         updatePhase(Phase.VALIDATION_ERROR)
+    }
+
+    fun showPolicyDenied(path: String, message: String) {
+        stop()
+        lastRequest = null
+        restartButton.isEnabled = false
+        selectGame(false)
+        source.setText(path)
+        buffer.clear()
+        append(ConsoleLine("NPA_DENIED · $message", ConsoleLine.Kind.ERROR))
+        updatePhase(Phase.EXECUTION_ERROR)
     }
 
     fun stop() {

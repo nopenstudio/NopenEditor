@@ -1,6 +1,13 @@
 package studio.nopen.editor.project
 
+import org.json.JSONArray
 import org.json.JSONObject
+
+data class ProjectDependency(
+    val version: String,
+    val sha256: String,
+    val policies: List<String> = emptyList(),
+)
 
 data class ProjectManifest(
     val name: String,
@@ -10,6 +17,8 @@ data class ProjectManifest(
     val libsDir: String = "libs",
     val assetsDir: String = "assets",
     val outDir: String = "build",
+    val policies: List<String> = emptyList(),
+    val dependencies: Map<String, ProjectDependency> = emptyMap(),
 ) {
     init {
         require(name.isNotBlank()) { "Proje adı boş olamaz." }
@@ -33,7 +42,23 @@ data class ProjectManifest(
         .put("libsDir", libsDir)
         .put("assetsDir", assetsDir)
         .put("outDir", outDir)
-        .apply { if (table != null) put("table", table) }
+        .apply {
+            if (table != null) put("table", table)
+            if (policies.isNotEmpty()) put("policies", JSONArray(policies.distinct()))
+            if (dependencies.isNotEmpty()) {
+                val deps = JSONObject()
+                for ((id, dep) in dependencies.toSortedMap()) {
+                    deps.put(
+                        id,
+                        JSONObject()
+                            .put("version", dep.version)
+                            .put("sha256", dep.sha256)
+                            .put("policies", JSONArray(dep.policies.distinct())),
+                    )
+                }
+                put("dependencies", deps)
+            }
+        }
         .toString(2) + "\n"
 
     companion object {
@@ -41,9 +66,42 @@ data class ProjectManifest(
 
         fun parse(text: String): ProjectManifest {
             val json = JSONObject(text)
-            return ProjectManifest(json.getString("name"), json.getString("entry"), json.optString("version", "0.1.0"),
-                if (json.has("table") && !json.isNull("table")) json.getString("table") else null,
-                json.optString("libsDir", "libs"), json.optString("assetsDir", "assets"), json.optString("outDir", "build"))
+            val policies = mutableListOf<String>()
+            json.optJSONArray("policies")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i).trim()
+                    if (value.isNotEmpty()) policies += value
+                }
+            }
+            val dependencies = linkedMapOf<String, ProjectDependency>()
+            json.optJSONObject("dependencies")?.let { obj ->
+                for (key in obj.keys()) {
+                    val item = obj.optJSONObject(key) ?: continue
+                    val depPolicies = mutableListOf<String>()
+                    item.optJSONArray("policies")?.let { pArr ->
+                        for (i in 0 until pArr.length()) {
+                            val p = pArr.optString(i).trim()
+                            if (p.isNotEmpty()) depPolicies += p
+                        }
+                    }
+                    dependencies[key] = ProjectDependency(
+                        version = item.optString("version", ""),
+                        sha256 = item.optString("sha256", ""),
+                        policies = depPolicies.distinct(),
+                    )
+                }
+            }
+            return ProjectManifest(
+                name = json.getString("name"),
+                entry = json.getString("entry"),
+                version = json.optString("version", "0.1.0"),
+                table = if (json.has("table") && !json.isNull("table")) json.getString("table") else null,
+                libsDir = json.optString("libsDir", "libs"),
+                assetsDir = json.optString("assetsDir", "assets"),
+                outDir = json.optString("outDir", "build"),
+                policies = policies.distinct(),
+                dependencies = dependencies,
+            )
         }
     }
 }

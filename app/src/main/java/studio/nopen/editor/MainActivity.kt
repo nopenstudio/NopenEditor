@@ -53,16 +53,27 @@ import studio.nopen.editor.ui.OperatorTableView
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import studio.nopen.editor.editor.CodeCompletion
 import studio.nopen.editor.editor.CodeEditor
+import studio.nopen.editor.editor.CompletionItem
+import studio.nopen.editor.editor.SdkCatalog
 import studio.nopen.editor.editor.Selection
+import studio.nopen.editor.packages.CatalogPackage
+import studio.nopen.editor.packages.PackageManager
+import studio.nopen.editor.packages.PackageValidation
 import studio.nopen.editor.project.OpenFile
 import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceStore
 import studio.nopen.editor.project.isWorkspaceName
 import studio.nopen.editor.project.nsDemoSource
+import studio.nopen.editor.project.BclExample
+import studio.nopen.editor.runtime.AppPolicyInspector
 import studio.nopen.editor.runtime.LocalNopenRuntime
+import studio.nopen.editor.runtime.NetAllowRule
 import studio.nopen.editor.runtime.NopenRuntimeBridge
+import studio.nopen.editor.ui.LibraryCatalogState
+import studio.nopen.editor.ui.NetworkPermissionDialog
 import studio.nopen.editor.ui.Palette
 import studio.nopen.editor.ui.ProjectCenter
 import studio.nopen.editor.ui.ProjectDrawer
@@ -99,12 +110,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var workspaceTitle: TextView
     private lateinit var runButton: TextView
     private lateinit var breadcrumb: TextView
+    private lateinit var completionRow: LinearLayout
+    private lateinit var completionBar: View
     private lateinit var quickKeys: View
     private lateinit var table: OperatorTableView
     private lateinit var tableToggle: TextView
     private val rawTables = mutableSetOf<Pair<String, String>>()
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var delivery: ArchiveDelivery
+    private lateinit var packages: PackageManager
+    private var sdkCompletionItems: List<CompletionItem> = emptyList()
+    private var catalogState = LibraryCatalogState(catalogUrl = PackageManager.DEFAULT_CATALOG_URL)
     private var outbound: File? = null
     private var building = false
     private lateinit var drawer: ProjectDrawer
@@ -150,6 +166,19 @@ class MainActivity : ComponentActivity() {
         }
         store = WorkspaceStore(this)
         delivery = ArchiveDelivery(this)
+        packages = PackageManager(File(filesDir, "package-cache"))
+        sdkCompletionItems = SdkCatalog.toCompletionItems(SdkCatalog.loadFromAssets(this))
+        val savedCatalogUrl = getSharedPreferences("packages", MODE_PRIVATE)
+            .getString("catalogUrl", PackageManager.DEFAULT_CATALOG_URL)
+            ?.takeIf { it.isNotBlank() }
+            ?: PackageManager.DEFAULT_CATALOG_URL
+        val cached = packages.readCachedCatalog()
+        catalogState = LibraryCatalogState(
+            loading = false,
+            fromCache = cached != null,
+            catalogUrl = savedCatalogUrl,
+            index = cached,
+        )
         outbound = savedInstanceState?.getString("outbound")?.let(delivery::restore)
         buildScreen()
         savedInstanceState?.getString("copyWorkspace")?.let { id ->
@@ -240,7 +269,7 @@ class MainActivity : ComponentActivity() {
             insets
         }
         center = ProjectCenter(this, ::newProject, ::newDemoProject, { openTree.launch(null) }, ::showAppSettings,
-            ::chooseZip, ::showLessons, ::openRuntime, { archiveMenu(it) }) {
+            ::chooseZip, ::showLessons, ::openRuntime, ::newBclExample, ::showSdk, { archiveMenu(it) }) {
             safely { switchWorkspace(it) }
         }
         root.addView(center, FrameLayout.LayoutParams(-1, -1))
@@ -249,7 +278,7 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         root.addView(editorScreen, FrameLayout.LayoutParams(-1, -1))
-        val runtime = if (NativeCalls.available) NativeNopenRuntime() else LocalNopenRuntime()
+        val runtime = if (NativeCalls.available) NativeNopenRuntime(filesDir) else LocalNopenRuntime()
         runScreen = RunScreen(this, runtime, ::returnToCode, onJump = { path, line ->
             val location = path ?: runPath
             returnToCode()
@@ -282,7 +311,8 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(8), 0, dp(12), 0)
             val home = FrameLayout(this@MainActivity).apply {
                 addView(ImageView(this@MainActivity).apply {
-                    setImageResource(R.drawable.ic_launcher_foreground)
+                    setImageResource(R.drawable.ic_editor_app)
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
                 addView(action("") { safely { showProjectCenter() } }.apply {
@@ -324,6 +354,12 @@ class MainActivity : ComponentActivity() {
             addView(editor, FrameLayout.LayoutParams(-1, -1))
             addView(table, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
+        completionRow = row().apply {
+            setBackgroundColor(Palette.panel)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        completionBar = horizontal(completionRow).apply { visibility = View.GONE }
+        editorScreen.addView(completionBar, LinearLayout.LayoutParams(-1, dp(42)))
         quickKeys = horizontal(row().apply {
             setBackgroundColor(Palette.panel)
             setPadding(dp(8), dp(5), dp(8), dp(5))
@@ -356,7 +392,9 @@ class MainActivity : ComponentActivity() {
             this, ::newProject, { openTree.launch(null) }, { safely { switchWorkspace(it) } },
             { safely { openFile(it) } }, { createItem(directory = false) }, { createItem(directory = true) },
             ::projectSettings, ::manageNode, { requestBuild(false) }, { requestBuild(false, true) }, { active?.let(::archiveMenu) },
+            ::refreshCatalog, ::editCatalogUrl, ::installPackage, ::uninstallPackage,
         )
+        drawer.updateCatalog(catalogState)
         editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(73)))
         editorScreen.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) drawer.containerHeightChanged(bottom - top)
@@ -379,7 +417,34 @@ class MainActivity : ComponentActivity() {
             saveError = "Taslak diske yazılamadı. Metni korumak için yer açın veya kopyalayın."
         }
         updateEditorActions()
+        updateCompletions()
         if (changed != file.dirty) renderTabs()
+    }
+
+    private fun updateCompletions() {
+        val workspace = active
+        val file = currentFile
+        if (workspace == null || file == null || !file.path.endsWith(".ns", ignoreCase = true) || table.isVisible || !editor.writable) {
+            completionBar.visibility = View.GONE
+            return
+        }
+        val pkgExports = packages.cachedCompletionItems(workspace)
+        val suggestions = CodeCompletion.suggest(file.text, editor.cursor, sdkCompletionItems, pkgExports, limit = 10)
+        completionRow.removeAllViews()
+        if (suggestions.isEmpty()) {
+            completionBar.visibility = View.GONE
+            return
+        }
+        for (item in suggestions) {
+            completionRow.addView(
+                action(item.label, Palette.text, Palette.raised, size = 12f, horizontalPadding = 10, radius = 14, outline = Palette.border) {
+                    editor.applyCompletion(item)
+                    updateCompletions()
+                }.apply { typeface = Typeface.MONOSPACE },
+                LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(6) },
+            )
+        }
+        completionBar.visibility = View.VISIBLE
     }
 
     private fun applyUndo(edit: studio.nopen.editor.editor.TextEdit, undo: Boolean) {
@@ -420,7 +485,12 @@ class MainActivity : ComponentActivity() {
             if (path == null) emptySet() else OperatorTable.parse(workspace.sourceSnapshot(path)).aliases.keys
         }.getOrDefault(emptySet()) else emptySet()
         editor.setAliases(aliases)
+        val pkgSymbols = if (workspace != null && file?.path?.endsWith(".ns", ignoreCase = true) == true) {
+            packages.cachedExportNames(workspace)
+        } else emptySet()
+        editor.setExtraSymbols(pkgSymbols)
         quickKeys.visibility = if (file != null) View.VISIBLE else View.GONE
+        updateCompletions()
         runButton.isEnabled = workspace != null && !building
         runButton.alpha = if (workspace == null) .45f else 1f
         updateEditorActions()
@@ -624,6 +694,31 @@ class MainActivity : ComponentActivity() {
         switchWorkspace(store.createProject(name, nsDemoSource))
     }
 
+    private fun newBclExample(example: BclExample) = nameDialog(example.title, "Proje adı", initial = example.name) { name ->
+        leaveCurrent()
+        switchWorkspace(store.createProject(name, example.source))
+    }
+
+    private fun showSdk() = safely {
+        val catalog = assets.open("nopen-sdk/api35.editor.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+        val providers = catalog.getJSONObject("providers")
+        val types = catalog.getJSONObject("types")
+        val names = providers.keys().asSequence().sorted().toList()
+        val totalVerbs = names.sumOf { providers.getJSONArray(it).length() }
+        AlertDialog.Builder(this).setTitle("NopenOS API 3.5 (${names.size} sağlayıcı · $totalVerbs fiil)")
+            .setItems(names.map { "$it · ${providers.getJSONArray(it).length()}" }.toTypedArray()) { _, index ->
+                val name = names[index]
+                val verbs = providers.getJSONArray(name)
+                val signatures = (0 until verbs.length()).joinToString("\n\n") { position ->
+                    val verb = verbs.getJSONObject(position)
+                    val args = verb.getString("arguments").map { types.getString(it.toString()) }
+                    val call = verb.getString("alias").split('.').joinToString(" › ")
+                    if (args.isEmpty()) call else args.joinToString(", ") + " >> " + call
+                }
+                AlertDialog.Builder(this).setTitle(name).setMessage(signatures).setPositiveButton("Kapat", null).show()
+            }.setNegativeButton("Kapat", null).show()
+    }
+
     private fun createItem(directory: Boolean) = safely {
         val workspace = active ?: return@safely
         val location = workspace.selectedDirectory
@@ -718,13 +813,149 @@ class MainActivity : ComponentActivity() {
 
     private fun showAppSettings() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript derleyicisi" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
-        val text = listOfNotNull(getString(R.string.app_version, version), compiler, lastWarning, projectWarning).distinct().joinToString("\n\n")
-        AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text).setPositiveButton("Kapat", null).apply {
-            if (active != null) setNeutralButton("Proje ayarları") { _, _ -> projectSettings() }
-        }.show().setOnDismissListener {
-            lastWarning = null
-            center.setWarning(projectWarning != null)
+        val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript derleyicisi · NopenOS API 3.5" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
+        val catalogInfo = "Paket kataloğu: ${catalogState.catalogUrl}"
+        val text = listOfNotNull(getString(R.string.app_version, version), compiler, catalogInfo, lastWarning, projectWarning).distinct().joinToString("\n\n")
+        AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text)
+            .setPositiveButton("Kapat", null)
+            .setNegativeButton("Katalog Adresi") { _, _ -> editCatalogUrl() }
+            .apply {
+                if (active != null) setNeutralButton("Proje ayarları") { _, _ -> projectSettings() }
+            }.show().setOnDismissListener {
+                lastWarning = null
+                center.setWarning(projectWarning != null)
+            }
+    }
+
+    private fun editCatalogUrl() {
+        val field = dialogField(PackageManager.DEFAULT_CATALOG_URL, catalogState.catalogUrl)
+        val content = column().apply {
+            setPadding(dp(20), dp(4), dp(20), 0)
+            addView(label("Yalnızca HTTPS katalog adresleri kabul edilir.", 12f, Palette.muted))
+            addView(field)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Kütüphane Katalog Adresi")
+            .setView(content)
+            .setNeutralButton("Varsayılan") { _, _ ->
+                saveCatalogUrl(PackageManager.DEFAULT_CATALOG_URL)
+                refreshCatalog()
+            }
+            .setNegativeButton("İptal", null)
+            .setPositiveButton("Kaydet", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val candidate = field.text.toString().trim()
+                val check = runCatching { PackageValidation.requireSafeUrl(candidate, allowInsecureHttpForTest = false) }
+                if (check.isFailure) {
+                    field.error = check.exceptionOrNull()?.localizedMessage ?: "Geçersiz HTTPS adresi."
+                } else {
+                    saveCatalogUrl(candidate)
+                    dialog.dismiss()
+                    refreshCatalog()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun saveCatalogUrl(url: String) {
+        getSharedPreferences("packages", MODE_PRIVATE).edit { putString("catalogUrl", url) }
+        catalogState = catalogState.copy(catalogUrl = url, statusMessage = null)
+        drawer.updateCatalog(catalogState)
+    }
+
+    private fun refreshCatalog() {
+        if (catalogState.loading) return
+        val url = catalogState.catalogUrl
+        catalogState = catalogState.copy(loading = true, statusMessage = null)
+        drawer.updateCatalog(catalogState)
+        io.execute {
+            val result = runCatching { packages.fetchCatalog(url) }
+            main.post {
+                if (isDestroyed) return@post
+                result.fold(
+                    onSuccess = { fetched ->
+                        catalogState = catalogState.copy(
+                            loading = false,
+                            fromCache = fetched.fromCache,
+                            index = fetched.index,
+                            statusMessage = fetched.warning,
+                        )
+                    },
+                    onFailure = { err ->
+                        catalogState = catalogState.copy(
+                            loading = false,
+                            statusMessage = err.localizedMessage ?: "Katalog yüklenemedi.",
+                        )
+                    },
+                )
+                drawer.updateCatalog(catalogState)
+            }
+        }
+    }
+
+    private fun installPackage(pkg: CatalogPackage) {
+        val workspace = active ?: return
+        if (catalogState.busyPackageId != null) return
+        leaveCurrent()
+        val url = catalogState.catalogUrl
+        catalogState = catalogState.copy(busyPackageId = pkg.id, statusMessage = null)
+        drawer.updateCatalog(catalogState)
+        io.execute {
+            val result = runCatching { packages.install(workspace, pkg, url) }
+            main.post {
+                if (isDestroyed) return@post
+                catalogState = catalogState.copy(busyPackageId = null)
+                result.fold(
+                    onSuccess = { installed ->
+                        safely { store.persist(workspaces.values, active) }
+                        refreshEditor()
+                        drawer.updateCatalog(catalogState.copy(statusMessage = null))
+                        Toast.makeText(
+                            this,
+                            "${pkg.name} v${installed.version} kuruldu (${installed.libRelativePath} · ${installed.exportsCount} fiil).",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: "Paket kurulamadı."
+                        catalogState = catalogState.copy(statusMessage = msg)
+                        drawer.updateCatalog(catalogState)
+                        reportFailure(err)
+                    },
+                )
+            }
+        }
+    }
+
+    private fun uninstallPackage(packageId: String) {
+        val workspace = active ?: return
+        if (catalogState.busyPackageId != null) return
+        leaveCurrent()
+        catalogState = catalogState.copy(busyPackageId = packageId, statusMessage = null)
+        drawer.updateCatalog(catalogState)
+        io.execute {
+            val result = runCatching { packages.uninstall(workspace, packageId) }
+            main.post {
+                if (isDestroyed) return@post
+                catalogState = catalogState.copy(busyPackageId = null)
+                result.fold(
+                    onSuccess = {
+                        safely { store.persist(workspaces.values, active) }
+                        refreshEditor()
+                        drawer.updateCatalog(catalogState)
+                        Toast.makeText(this, "$packageId kaldırıldı.", Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: "Paket kaldırılamadı."
+                        catalogState = catalogState.copy(statusMessage = msg)
+                        drawer.updateCatalog(catalogState)
+                        reportFailure(err)
+                    },
+                )
+            }
         }
     }
 
@@ -825,9 +1056,7 @@ class MainActivity : ComponentActivity() {
                         sendToRuntime(artifact.path.substringAfterLast('/'), artifact.bytes, artifact.libraries)
                     } else if (run && active === workspace && editorScreen.isVisible &&
                         lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        displayRun(artifact.entry)
-                        runScreen.start(NopenRuntimeBridge.Request(workspace.id, artifact.entry, "", bytecode = artifact.bytes,
-                            libraries = artifact.libraries, allowConsole = workspace.allowConsole), workspace.showGameControls)
+                        startCompiledApp(workspace, artifact.entry, artifact.bytes, artifact.libraries)
                     } else Toast.makeText(this, artifact.path, Toast.LENGTH_LONG).show()
                 }, onFailure = {
                     if (it is ProjectCompileError && active === workspace && editorScreen.isVisible) showBuildError(it)
@@ -842,10 +1071,55 @@ class MainActivity : ComponentActivity() {
         val node = workspace.resolve(path)?.takeUnless { it.isDirectory } ?: error("Derlenmiş dosya bulunamadı.")
         performIo({ node.readBinary().let { bytes -> bytes to workspace.artifactLibraries(path, bytes) } }) { (bytes, libraries) ->
             if (active === workspace && editorScreen.isVisible) {
-                displayRun(path)
-                runScreen.start(NopenRuntimeBridge.Request(workspace.id, path, "", bytecode = bytes, libraries = libraries, allowConsole = workspace.allowConsole),
-                    workspace.showGameControls)
+                startCompiledApp(workspace, path, bytes, libraries)
             }
+        }
+    }
+
+    private fun startCompiledApp(workspace: Workspace, path: String, bytes: ByteArray, libraries: List<ByteArray>) {
+        if (AppPolicyInspector.requestsNetwork(bytes, libraries)) {
+            val suggested = buildList {
+                val deps = packages.installedDependencies(workspace)
+                if ("topluyo-bot" in deps) add(NetAllowRule("topluyo.com", 443))
+            }
+            NetworkPermissionDialog.confirm(
+                context = this,
+                packageName = workspace.displayName.ifEmpty { path },
+                suggestedRules = suggested,
+                onAllow = { rules ->
+                    displayRun(path)
+                    runScreen.start(
+                        NopenRuntimeBridge.Request(
+                            projectId = workspace.id,
+                            relativePath = path,
+                            source = "",
+                            bytecode = bytes,
+                            libraries = libraries,
+                            allowConsole = workspace.allowConsole,
+                            allowNetwork = true,
+                            netAllowRules = rules,
+                        ),
+                        workspace.showGameControls,
+                    )
+                },
+                onDeny = {
+                    displayRun(path)
+                    runScreen.showPolicyDenied(path, "Ağ erişimi (POLICY_REQUEST os:ag) reddedildi.")
+                },
+            )
+        } else {
+            displayRun(path)
+            runScreen.start(
+                NopenRuntimeBridge.Request(
+                    projectId = workspace.id,
+                    relativePath = path,
+                    source = "",
+                    bytecode = bytes,
+                    libraries = libraries,
+                    allowConsole = workspace.allowConsole,
+                ),
+                workspace.showGameControls,
+            )
         }
     }
 

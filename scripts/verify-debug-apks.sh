@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}/build-tools/35.0.0"
+for apk in app/build/outputs/apk/debug/app-debug.apk runtime-app/build/outputs/apk/debug/runtime-app-debug.apk; do
+    "$tools/zipalign" -c -P 16 4 "$apk"
+    "$tools/apksigner" verify "$apk"
+    python3 - "$apk" <<'PY'
+import json
+import struct
+import sys
+from zipfile import ZipFile
+
+path = sys.argv[1]
+with ZipFile(path) as apk:
+    entries = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
+    for abi in ("arm64-v8a", "x86_64"):
+        assert f"lib/{abi}/libnopen_runtime.so" in entries, f"missing {abi} runtime"
+        assert f"lib/{abi}/libnopen_jni.so" in entries, f"missing {abi} jni"
+        if path.startswith("app/"):
+            assert f"lib/{abi}/libnopen_compiler.so" in entries, f"missing {abi} compiler"
+    if path.startswith("app/"):
+        providers = json.loads(apk.read("assets/nopen-sdk/api35.editor.json"))["providers"]
+        assert len(providers) == 16 and sum(map(len, providers.values())) == 224
+        assert "os.ag" in providers and len(providers["os.ag"]) == 34
+        assert all(f"assets/nopen-sdk/{provider}.npm2" in apk.namelist() for provider in providers)
+        print("APK_SDK PASS providers=16 verbs=224")
+    for name in entries:
+        elf = apk.read(name)
+        assert elf[:6] == b"\x7fELF\x02\x01", name
+        offset = struct.unpack_from("<Q", elf, 32)[0]
+        size, count = struct.unpack_from("<HH", elf, 54)
+        all_loads = []
+        for index in range(count):
+            segment = offset + index * size
+            if struct.unpack_from("<I", elf, segment)[0] != 1:
+                continue
+            file_offset, address = struct.unpack_from("<QQ", elf, segment + 8)
+            alignment = struct.unpack_from("<Q", elf, segment + 48)[0]
+            assert alignment >= 16384 and (address - file_offset) % 16384 == 0, name
+            all_loads.append(alignment)
+        assert all_loads, name
+        print(f"ELF_16K PASS {name} PT_LOAD={len(all_loads)} min_align={min(all_loads)}")
+PY
+    (
+        cd "$(dirname "$apk")"
+        artifact="$(basename "$apk")"
+        sha256sum "$artifact" | tee "$artifact.sha256"
+        sha256sum -c "$artifact.sha256"
+    )
+    printf 'APK_ZIP_16K_AND_SIGNATURE PASS %s\n' "$apk"
+done

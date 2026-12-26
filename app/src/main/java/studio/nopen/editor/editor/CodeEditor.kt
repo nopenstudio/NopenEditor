@@ -141,12 +141,31 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     }
 
     private var aliases = emptySet<String>()
+    private var extraSymbols = emptySet<String>()
 
     fun setAliases(aliases: Set<String>) {
         if (this.aliases != aliases) {
             this.aliases = aliases
             scheduleHighlight()
         }
+    }
+
+    fun setExtraSymbols(symbols: Set<String>) {
+        if (this.extraSymbols != symbols) {
+            this.extraSymbols = symbols
+            scheduleHighlight()
+        }
+    }
+
+    fun currentPrefix(): CodeCompletion.PrefixMatch = CodeCompletion.extractPrefix(textField.text, cursor)
+
+    fun applyCompletion(item: CompletionItem) {
+        if (!writable) return
+        val match = currentPrefix()
+        val end = maxOf(cursor, textField.selectionEnd.coerceAtLeast(0))
+        textField.requestFocus()
+        textField.text.replace(match.start, end, item.insertText)
+        textField.setSelection(match.start + item.insertText.length)
     }
 
     fun insertKeyword(word: String) {
@@ -198,7 +217,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         val from = layout.getLineStart(first).coerceIn(0, text.length)
         val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
         if (until <= from) return
-        for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases)) {
+        for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols)) {
             val color = when (token.kind) {
                 NopenSyntax.Kind.KEYWORD -> Palette.errorText
                 NopenSyntax.Kind.BOOLEAN -> Palette.syntaxBoolean
@@ -206,6 +225,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
                 NopenSyntax.Kind.COMMENT -> Palette.muted
                 NopenSyntax.Kind.STRING -> Palette.syntaxString
                 NopenSyntax.Kind.SUFFIX -> Palette.syntaxSuffix
+                NopenSyntax.Kind.SDK -> Palette.syntaxType
             }
             text.setSpan(SyntaxColor(color), from + token.start, from + token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
