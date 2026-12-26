@@ -11,6 +11,8 @@ import android.widget.ListView;
 import android.widget.TextView;
 import java.time.Duration;
 import java.util.function.Predicate;
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -18,12 +20,16 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
+import studio.nopen.editor.runtime.BackgroundRuntimeHost;
 import studio.nopen.editor.runtime.ConsoleLine;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, qualifiers = "w393dp-h851dp")
 public class ProjectFlowTest {
+    @Before public void setUp() { BackgroundRuntimeHost.INSTANCE.resetForTest(); }
+    @After public void tearDown() { BackgroundRuntimeHost.INSTANCE.resetForTest(); }
+
     @Test public void homeEditorDrawerAndRuntimeStayConnected() throws Exception {
         try (var activity = Robolectric.buildActivity(MainActivity.class).setup()) {
             var root = activity.get().findViewById(android.R.id.content);
@@ -112,7 +118,7 @@ public class ProjectFlowTest {
         }
     }
 
-    @Test public void keepsTwoTabsAndCancelsBackgroundInputSession() throws Exception {
+    @Test public void keepsTwoTabsAndPreservesBackgroundInputSession() throws Exception {
         try (var activity = Robolectric.buildActivity(MainActivity.class).setup()) {
             var root = activity.get().findViewById(android.R.id.content);
             create(root, "Sekme Projesi");
@@ -131,7 +137,12 @@ public class ProjectFlowTest {
             assertEquals("satir_oku.", code.getText().toString());
             tap(root, "▶ Run");
             assertTrue(await(() -> find(root, v -> desc(v, "Gönder") && v.isEnabled()) != null));
+            // Switching away to another app (onPause -> onStop) MUST keep the running session alive.
             activity.pause().stop().restart().start().resume();
+            assertNotNull(find(root, v -> v instanceof TextView t && t.getText().toString().contains("Girdi bekleniyor")));
+            assertTrue(find(root, v -> desc(v, "Gönder")).isEnabled());
+            // Explicit user stop via ■ Durdur cancels the session cleanly.
+            find(root, v -> desc(v, "Durdur")).performClick();
             assertNotNull(find(root, v -> v instanceof TextView t && t.getText().toString().contains("Durduruldu")));
             assertFalse(find(root, v -> desc(v, "Gönder")).isEnabled());
             tap(root, "← Kod");

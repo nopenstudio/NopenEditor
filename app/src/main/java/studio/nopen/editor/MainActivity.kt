@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
 
     private val saveZip = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), ::saveArtifact)
     private val saveApp = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream"), ::saveArtifact)
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -188,7 +189,11 @@ class MainActivity : ComponentActivity() {
             for (workspace in store.restore()) workspaces[workspace.id] = workspace
             active = workspaces[store.activeId] ?: workspaces.values.firstOrNull()
         }
-        if (savedInstanceState?.getBoolean("editorOpen") == true && active != null) {
+        if (runScreen.reattachIfRunning()) {
+            center.visibility = View.GONE
+            editorScreen.visibility = View.GONE
+            runScreen.visibility = View.VISIBLE
+        } else if (savedInstanceState?.getBoolean("editorOpen") == true && active != null) {
             safely { active?.let { switchWorkspace(it) } }
             if (!editorScreen.isVisible) showProjectCenter()
         } else showProjectCenter()
@@ -248,13 +253,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        if (runScreen.isVisible) runScreen.stop()
+        // Keep active Nopen programs running in the background via NopenBackgroundService.
         super.onStop()
     }
 
     override fun onDestroy() {
         main.removeCallbacks(saveAfterTyping)
-        runScreen.stop()
+        if (isFinishing) runScreen.stop() else runScreen.detachUi()
         io.shutdown()
         super.onDestroy()
     }
@@ -1173,10 +1178,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun displayRun(path: String) {
+        ensureNotificationPermission()
         hideKeyboard()
         runPath = path
         editorScreen.visibility = View.GONE
         runScreen.visibility = View.VISIBLE
+    }
+
+    private fun ensureNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val prefs = getSharedPreferences("runtime_bg", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        prefs.edit { putBoolean("asked_notifications", true) }
+        runCatching { requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     private fun manageNode(path: String) = safely {
