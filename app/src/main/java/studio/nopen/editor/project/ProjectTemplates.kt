@@ -74,7 +74,7 @@ internal val api35Examples = listOf(
         Oturum >> Ağ'daki Kapat.
     """.trimIndent() + "\n"),
     BclExample("Topluyo Bot Şablonu (API 3.5)", "TopluyoBot", """
-        // Topluyo Bot SDK v0.2.0 Şablonu (API 3.5 + Temel Al)
+        // Topluyo Bot SDK v0.2.1 Şablonu (API 3.5 + Temel Al)
         // Kütüphaneler sekmesinden `topluyo-bot` (.nbl) paketini projeye ekleyin.
         // Çalıştırırken `topluyo.com:443` için os:ag iznini onaylayın.
         Topluyo'yu Temel Al.
