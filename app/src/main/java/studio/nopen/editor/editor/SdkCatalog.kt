@@ -107,6 +107,10 @@ internal object SdkCatalog {
         return sb.toString()
     }
 
+    /** Converts `Topluyo` -> `Topluyo'yu Temel Al.`, `HTTP` -> `HTTP'yi Temel Al.`, `WebSocket` -> `WebSocket'i Temel Al.`. */
+    fun toTurkishTemelAl(moduleName: String): String =
+        "$moduleName${accusativeSuffix(moduleName)} Temel Al."
+
     private fun locativeSuffix(word: String): String {
         val lower = word.lowercase(tr)
         val lastVowel = lower.lastOrNull { it in "aeıioöuü" }
@@ -117,6 +121,21 @@ internal object SdkCatalog {
         val consonant = if (hard) "t" else "d"
         val vowel = if (front) "e" else "a"
         return "'${consonant}${vowel}ki"
+    }
+
+    private fun accusativeSuffix(word: String): String {
+        val lower = word.lowercase(tr)
+        val lastVowel = lower.lastOrNull { it in "aeıioöuü" } ?: return "'yi"
+        val lastChar = lower.lastOrNull() ?: return "'ı"
+        val buffer = if (lastChar in "aeıioöuü") "y" else ""
+        val vowel = when (lastVowel) {
+            'a', 'ı' -> "ı"
+            'e', 'i' -> "i"
+            'o', 'u' -> "u"
+            'ö', 'ü' -> "ü"
+            else -> "i"
+        }
+        return "'$buffer$vowel"
     }
 }
 
