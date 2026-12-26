@@ -142,8 +142,12 @@ class PackageManagerTest {
     }
 
     @Test fun installsUpdatesUninstallsAndCachesRealNsPackagesTopluyoBotEndToEnd() {
-        val nsPackagesRoot = File("/home/antigravity/nopenstudio/ns-packages")
-        val topluyoNblFile = File("/home/antigravity/nopenstudio/topluyo-ns/build/topluyo-bot.nbl")
+        val nsPackagesRoot = listOf(File("../ns-packages"), File("../../ns-packages"))
+            .firstOrNull { File(it, "index.json").isFile } ?: File("../ns-packages")
+        val topluyoNblFile = listOf(
+            File("../topluyo-ns/build/topluyo-bot.nbl"),
+            File("../../topluyo-ns/build/topluyo-bot.nbl"),
+        ).firstOrNull { it.isFile } ?: File("../topluyo-ns/build/topluyo-bot.nbl")
         val realIndexFile = File(nsPackagesRoot, "index.json")
         val realManifestFile = File(nsPackagesRoot, "packages/topluyo-bot/0.1.0/manifest.json")
 

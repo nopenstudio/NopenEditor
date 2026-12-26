@@ -832,8 +832,10 @@ class NativeHostRuntimeTest {
     }
 
     @Test fun api35CanonicalCompilerLinksRealTopluyoBotNbl() {
-        val realNbl = File("/home/antigravity/nopenstudio/topluyo-ns/build/topluyo-bot.nbl")
-        if (!realNbl.isFile) return
+        val realNbl = listOf(
+            File("../topluyo-ns/build/topluyo-bot.nbl"),
+            File("../../topluyo-ns/build/topluyo-bot.nbl"),
+        ).firstOrNull { it.isFile } ?: return
         val nblBytes = realNbl.readBytes()
         val appBytes = withProject(api35Examples[1].source, "", sdk = true) { folder ->
             val libs = File(folder, "libs").apply { mkdir() }
