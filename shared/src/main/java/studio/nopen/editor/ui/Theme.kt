@@ -25,10 +25,16 @@ object Palette {
     val errorSurface = 0xFF2A0E12.toInt()
     val errorBorder = 0xFFA61B26.toInt()
     val errorText = 0xFFFF858C.toInt()
-    val syntaxString = 0xFF8CCED4.toInt()
-    val syntaxType = 0xFF90B7E0.toInt()
-    val syntaxBoolean = 0xFFEAC38A.toInt()
-    val syntaxSuffix = 0xFFC6A4E0.toInt()
+    val syntaxKeyword = 0xFFF87171.toInt()
+    val syntaxString = 0xFF86EFAC.toInt()
+    val syntaxCallTarget = 0xFF7DD3FC.toInt()
+    val syntaxNumber = 0xFFC4B5FD.toInt()
+    val syntaxOperator = 0xFFCBD5E1.toInt()
+    val syntaxVariable = 0xFFE6E8EC.toInt()
+    val syntaxComment = 0xFF71717A.toInt()
+    val editorActiveLine = 0xFF14141A.toInt()
+    val editorBraceFill = 0x337DD3FC.toInt()
+    val editorBraceBorder = 0x997DD3FC.toInt()
 }
 
 fun Context.indicator(selected: Boolean) = View(this).apply {

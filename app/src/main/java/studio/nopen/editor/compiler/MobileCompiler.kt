@@ -589,6 +589,7 @@ private class Parser(source: String, aliases: Map<String, String>) {
         val namePattern = Regex("[\\p{L}][\\p{L}\\p{M}\\p{N}]*(?:_[\\p{L}][\\p{L}\\p{M}\\p{N}]*)*")
         val typeNames = setOf("tam", "ondalıklı", "byte", "karakter", "yazı", "liste")
         val natives = mapOf(
+            "bas" to Signature(listOf(Parameter(AbiType(5), 2))),
             "yazdır" to Signature(listOf(Parameter(AbiType(5), 2))),
             "sayıyazdır" to Signature(listOf(Parameter(AbiType(1), 2))),
             "yazıyaçevir" to Signature(listOf(Parameter(AbiType(1), 2))),

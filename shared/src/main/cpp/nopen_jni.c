@@ -27,6 +27,7 @@ typedef struct {
     JNIEnv *env;
     jobject callbacks;
     jmethodID output;
+    jmethodID outputRaw;
     jmethodID input;
     jmethodID error;
     jmethodID clear;
@@ -46,17 +47,26 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
     return JNI_VERSION_1_6;
 }
 
-static void send_output(void *data, const uint8_t *bytes, size_t len) {
-    editor_session *session = data;
+static void send_output_via(editor_session *session, jmethodID method, const uint8_t *bytes, size_t len) {
     JNIEnv *env = session->env;
     if (len > INT_MAX || (*env)->ExceptionCheck(env)) return;
     jbyteArray value = (*env)->NewByteArray(env, (jsize)len);
     if (!value) return;
     if (len) (*env)->SetByteArrayRegion(env, value, 0, (jsize)len, (const jbyte *)bytes);
     if (!(*env)->ExceptionCheck(env)) {
-        (*env)->CallVoidMethod(env, session->callbacks, session->output, value);
+        (*env)->CallVoidMethod(env, session->callbacks, method, value);
     }
     (*env)->DeleteLocalRef(env, value);
+}
+
+static void send_output(void *data, const uint8_t *bytes, size_t len) {
+    editor_session *session = data;
+    send_output_via(session, session->output, bytes, len);
+}
+
+static void send_output_raw(void *data, const uint8_t *bytes, size_t len) {
+    editor_session *session = data;
+    send_output_via(session, session->outputRaw ? session->outputRaw : session->output, bytes, len);
 }
 
 static void send_tut(void *data, uint32_t tag, const uint8_t *bytes, size_t len, uint64_t seq) {
@@ -249,6 +259,8 @@ Java_studio_nopen_editor_runtime_NativeCalls_create(JNIEnv *env, jobject target,
     if (!type) goto fail;
     session->output = (*env)->GetMethodID(env, type, "output", "([B)V");
     if (!session->output) goto fail;
+    session->outputRaw = (*env)->GetMethodID(env, type, "outputRaw", "([B)V");
+    if (!session->outputRaw) goto fail;
     session->input = (*env)->GetMethodID(env, type, "input", "(I)[B");
     if (!session->input) goto fail;
     session->error = (*env)->GetMethodID(env, type, "error", "(III[B)V");
@@ -260,6 +272,7 @@ Java_studio_nopen_editor_runtime_NativeCalls_create(JNIEnv *env, jobject target,
     const nopen_embed_callbacks_t hooks = { send_output, send_tut, send_error, stdin_line, session };
     session->runtime = nopen_embed_create(&hooks);
     if (!session->runtime) goto fail;
+    nopen_embed_set_stdout_raw_callback(session->runtime, send_output_raw);
     nopen_embed_set_limits(session->runtime, UINT64_MAX, 64u * 1024u * 1024u, 512);
     return (jlong)(intptr_t)session;
 

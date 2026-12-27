@@ -8,12 +8,12 @@ internal val nsDemoSource = """
     Fiil oluştur |Selamla|: { Mesaj: "Merhaba, Nopen!". }
     oluştur |Ekran|: { Başlık: "NSDemo". }
 
-    oluştur |Sayac|: 0.
+    oluştur |Sayaç|: 0.
     Tam Sayı oluştur |X|: 5.
-    Sayac: Sayac, X >> Topla.
-    Sayac tut.
-    Sayac: Yazı "on".
-    Sayac tut.
+    Sayaç: Sayaç, X >> Topla.
+    Sayaç tut.
+    Sayaç: Yazı "on".
+    Sayaç tut.
 
     30, 12 ile Topla tut.
     Selamla.
@@ -26,46 +26,46 @@ internal val nsDemoSource = """
 internal data class BclExample(val title: String, val name: String, val source: String)
 
 internal val bclExamples = listOf(
-    BclExample("JSON, Sözlük ve Türkçe Metin", "JSONSozluk", """
+    BclExample("JSON, Sözlük ve Türkçe Metin", "JSON Sözlük", """
         Belge: "{\"ad\":\"ışık\"}" ile JSON'daki Ayrıştır.
         Ad: Belge, "ad" >> JSON'daki Alan.
         Alan: Koleksiyon'daki Sözlük'teki Oluştur.
         Alan, "renk", Ad >> Koleksiyon'daki Sözlük'teki Koy.
         Seçilen: Alan, "renk" >> Koleksiyon'daki Sözlük'teki Al.
-        Sonuç: Seçilen >> Metin'deki BüyükHarf.
+        Sonuç: Seçilen >> Metin'deki Büyük Harf.
         Sonuç tut.
         Alan >> Koleksiyon'daki Kapat.
         Belge >> JSON'daki Kapat.
     """.trimIndent() + "\n"),
-    BclExample("Gzip, ZIP ve Desen", "ArsivDesen", """
-        Saat: Ölçüm'deki KronometreBaşlat.
+    BclExample("Gzip, ZIP ve Desen", "Arşiv Desen", """
+        Saat: Ölçüm'deki Kronometre Başlat.
         Kaynak: "kod=NPA; sonuç=geçti" >> Bayt'taki Metinden.
-        Paket: Kaynak >> Sıkıştırma'daki GzipSıkıştır.
-        Açılan: Paket, 512 ile Sıkıştırma'daki GzipAç.
-        Arşiv: Sıkıştırma'daki ZipOluştur.
-        Arşiv, "rapor.txt", Açılan >> Sıkıştırma'daki ZipEkle.
-        Zip: Arşiv >> Sıkıştırma'daki ZipYaz.
-        Okuyucu: Zip >> Sıkıştırma'daki ZipAç.
-        Alınan: Okuyucu, "rapor.txt", 512 >> Sıkıştırma'daki ZipOku.
+        Paket: Kaynak >> Sıkıştırma'daki Gzip Sıkıştır.
+        Açılan: Paket, 512 ile Sıkıştırma'daki Gzip Aç.
+        Arşiv: Sıkıştırma'daki Zip Oluştur.
+        Arşiv, "rapor.txt", Açılan >> Sıkıştırma'daki Zip Ekle.
+        Zip: Arşiv >> Sıkıştırma'daki Zip Yaz.
+        Okuyucu: Zip >> Sıkıştırma'daki Zip Aç.
+        Alınan: Okuyucu, "rapor.txt", 512 >> Sıkıştırma'daki Zip Oku.
         Metin Değeri: Alınan >> Bayt'taki Metne.
         Kural: "^kod=[A-Z]{3}; " >> Desen'deki Derle.
         Sonuç: Kural, Metin Değeri, "" ile Desen'deki Değiştir.
         Sonuç tut.
-        Geçen: Saat >> Ölçüm'deki GeçenMikrosaniye.
+        Geçen: Saat >> Ölçüm'deki Geçen Mikrosaniye.
         Geçen tut.
     """.trimIndent() + "\n"),
 )
 
 internal val api35Examples = listOf(
-    BclExample("HTTP/WebSocket İstemci (API 3.5)", "AgIstemci", """
+    BclExample("HTTP/WebSocket İstemci (API 3.5)", "Ağ İstemci", """
         // NopenOS API 3.5 — Güvenli HTTPS ve RFC 6455 WebSocket istemci şablonu
         // Çalıştırırken os:ag izni için alan adı:port kuralı (ör. httpbin.org:443) istenir.
         Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-        İstek: Oturum, "GET", "https://httpbin.org/get" >> HTTP'deki İstekOluştur.
-        İstek, "Accept", "application/json" >> HTTP'deki BaşlıkEkle.
-        İstek, 10000 >> HTTP'deki ZamanAşımıAyarla.
+        İstek: Oturum, "GET", "https://httpbin.org/get" >> HTTP'deki İstek Oluştur.
+        İstek, "Accept", "application/json" >> HTTP'deki Başlık Ekle.
+        İstek, 10000 >> HTTP'deki Zaman Aşımı Ayarla.
         Yanıt: İstek >> HTTP'deki Gönder.
-        Kod: Yanıt >> HTTP'deki DurumKodu.
+        Kod: Yanıt >> HTTP'deki Durum Kodu.
         Kod tut.
         Gövde: Yanıt >> HTTP'deki Gövde.
         Gövde tut.
@@ -73,28 +73,18 @@ internal val api35Examples = listOf(
         İstek >> HTTP'deki Kapat.
         Oturum >> Ağ'daki Kapat.
     """.trimIndent() + "\n"),
-    BclExample("Topluyo Bot Şablonu (API 3.5)", "TopluyoBot", """
-        // Topluyo Bot SDK v0.2.1 Şablonu (API 3.5 + Temel Al)
-        // Kütüphaneler sekmesinden `topluyo-bot` (.nbl) paketini projeye ekleyin.
-        // Çalıştırırken `topluyo.com:443` için os:ag iznini onaylayın.
+    BclExample("Topluyo Bot Şablonu (v0.3.0)", "Topluyo Bot", """
+        // Topluyo Bot SDK v0.3.0 — 10 Satırlık Hızlı Bot Şablonu
+        // Kütüphaneler sekmesinden topluyo-bot (.nbl) paketini projeye ekleyin.
         Topluyo'yu Temel Al.
 
-        Token Anahtarı: Topluyo'daki Token Adı.
-        Token: "TOPLUYO_BOT_TOKEN".
-        Oturum: Token >> Oturum Aç.
-        Bağlandı: Oturum, 5000 >> Bağlan.
-        Bağlandı = 0 ise {
-            (Oturum >> Son Hata) tut.
-            Oturum >> Kapat.
-        }
-        Bağlandı = 1 ise {
-            "BAGLANDI" tut.
-            Olay: Oturum, 5000 >> Olay Al.
-            Tür: Olay, "tur" >> Metin Al.
-            Tür tut.
-            Olay >> Kayıt Kapat.
-            Oturum >> Kapat.
+        Bot: "TOPLUYO BOT TOKEN" >> Başlat.
+        {
+            Komut: Bot >> Komut Bekle.
+            Ad: Komut, "ad" >> Metin Al.
+            Ad = "durum" ise { Bot, "Aktifim! NopenScript ile çalışıyorum." >> Yanıtla. }
+            Ad = "kapat" ise { Bot >> Durdur. }
+            (Bot >> Aktif Mi) = 1 ise tekrarla.
         }
     """.trimIndent() + "\n"),
 )
-
