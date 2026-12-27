@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
 import android.text.Editable
@@ -12,6 +13,7 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.ArrowKeyMovementMethod
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -42,17 +44,18 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         setBackgroundColor(Palette.background)
         addView(gutter, LayoutParams(context.dp(44), LayoutParams.MATCH_PARENT))
         addView(textField, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        textField.onSelectionMoved = { gutter.invalidate() }
         textField.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Palette.text)
+            setTextColor(Palette.syntaxVariable)
             setHintTextColor(Palette.muted)
             setBackgroundColor(Palette.background)
             setPadding(context.dp(8), context.dp(14), context.dp(16), context.dp(18))
             gravity = Gravity.TOP or Gravity.START
-            setHorizontallyScrolling(true)
+            setHorizontallyScrolling(false)
             setLineSpacing(context.dp(4).toFloat(), 1f)
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_NONE
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -64,7 +67,10 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
                 gutter.invalidate()
                 scheduleHighlight()
             }
-            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleHighlight() }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                gutter.invalidate()
+                scheduleHighlight()
+            }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
                     if (!loading && !replaying) {
@@ -112,9 +118,10 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         textField.isLongClickable = true
         textField.isCursorVisible = writable
         textField.setText(text)
-        textField.setHorizontallyScrolling(true)
+        textField.setHorizontallyScrolling(false)
         applySelection(selection)
         loading = false
+        gutter.invalidate()
         scheduleHighlight()
     }
 
@@ -210,33 +217,66 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     private fun highlightNow() {
         val text = textField.text ?: return
         text.getSpans(0, text.length, SyntaxColor::class.java).forEach(text::removeSpan)
+        text.getSpans(0, text.length, SyntaxItalic::class.java).forEach(text::removeSpan)
         val layout = textField.layout ?: return
         val top = textField.scrollY - textField.totalPaddingTop
         val first = (layout.getLineForVertical(top) - 3).coerceAtLeast(0)
         val last = (layout.getLineForVertical(top + textField.height) + 3).coerceAtMost(layout.lineCount - 1)
-        val from = layout.getLineStart(first).coerceIn(0, text.length)
+        var from = layout.getLineStart(first).coerceIn(0, text.length)
+        // Align highlight slice start to a logical line boundary so wrapped lines tokenize deterministically.
+        while (from > 0 && text[from - 1] != '\n') from--
         val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
         if (until <= from) return
         for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols)) {
+            if (token.kind == NopenSyntax.Kind.VARIABLE) continue
             val color = when (token.kind) {
-                NopenSyntax.Kind.KEYWORD -> Palette.errorText
-                NopenSyntax.Kind.BOOLEAN -> Palette.syntaxBoolean
-                NopenSyntax.Kind.TYPE -> Palette.syntaxType
-                NopenSyntax.Kind.COMMENT -> Palette.muted
+                NopenSyntax.Kind.KEYWORD -> Palette.syntaxKeyword
                 NopenSyntax.Kind.STRING -> Palette.syntaxString
-                NopenSyntax.Kind.SUFFIX -> Palette.syntaxSuffix
-                NopenSyntax.Kind.SDK -> Palette.syntaxType
+                NopenSyntax.Kind.CALL_TARGET -> Palette.syntaxCallTarget
+                NopenSyntax.Kind.NUMBER -> Palette.syntaxNumber
+                NopenSyntax.Kind.OPERATOR -> Palette.syntaxOperator
+                NopenSyntax.Kind.VARIABLE -> Palette.syntaxVariable
+                NopenSyntax.Kind.COMMENT -> Palette.syntaxComment
             }
-            text.setSpan(SyntaxColor(color), from + token.start, from + token.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val start = from + token.start
+            val end = from + token.end
+            text.setSpan(SyntaxColor(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (token.kind == NopenSyntax.Kind.COMMENT) {
+                text.setSpan(SyntaxItalic(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
     }
 
     private class SyntaxColor(color: Int) : ForegroundColorSpan(color)
+    private class SyntaxItalic : StyleSpan(Typeface.ITALIC)
 
     private class IndentedEditText(context: Context) : EditText(context) {
+        var onSelectionMoved: (() -> Unit)? = null
+
+        private val activeLinePaint = Paint().apply {
+            color = Palette.editorActiveLine
+            style = Paint.Style.FILL
+        }
+        private val braceFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Palette.editorBraceFill
+            style = Paint.Style.FILL
+        }
+        private val braceBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Palette.editorBraceBorder
+            style = Paint.Style.STROKE
+            strokeWidth = context.dp(1).toFloat()
+        }
+        private val braceRect = RectF()
+        private val braceRadius = context.dp(3).toFloat()
         private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Palette.border
             strokeWidth = context.dp(1).toFloat()
+        }
+
+        override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+            super.onSelectionChanged(selStart, selEnd)
+            invalidate()
+            onSelectionMoved?.invoke()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -246,10 +286,44 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
                 val first = codeLayout.getLineForVertical(scrollY - totalPaddingTop)
                 val last = codeLayout.getLineForVertical(scrollY + height - totalPaddingTop)
                 val origin = compoundPaddingLeft.toFloat()
-                canvas.withClip(scrollX + compoundPaddingLeft, scrollY + totalPaddingTop,
-                    scrollX + width - compoundPaddingRight, scrollY + height - totalPaddingBottom) {
+
+                // 1. Subtle active logical-line highlight behind cursor
+                val cursorPos = selectionStart.coerceIn(0, source.length)
+                if (selectionStart >= 0 && selectionStart == selectionEnd) {
+                    val activeVisualLine = codeLayout.getLineForOffset(cursorPos)
+                    var blockStartLine = activeVisualLine
+                    while (blockStartLine > 0) {
+                        val ls = codeLayout.getLineStart(blockStartLine)
+                        if (ls > 0 && source[ls - 1] == '\n') break
+                        blockStartLine--
+                    }
+                    var blockEndLine = activeVisualLine
+                    while (blockEndLine + 1 < codeLayout.lineCount) {
+                        val nextStart = codeLayout.getLineStart(blockEndLine + 1)
+                        if (nextStart > 0 && source[nextStart - 1] == '\n') break
+                        blockEndLine++
+                    }
+                    val activeTop = (totalPaddingTop + codeLayout.getLineTop(blockStartLine)).toFloat()
+                    val activeBottom = (totalPaddingTop + codeLayout.getLineBottom(blockEndLine)).toFloat()
+                    canvas.drawRect(
+                        scrollX.toFloat(),
+                        activeTop,
+                        (scrollX + width).toFloat(),
+                        activeBottom,
+                        activeLinePaint,
+                    )
+                }
+
+                canvas.withClip(
+                    scrollX + compoundPaddingLeft,
+                    scrollY + totalPaddingTop,
+                    scrollX + width - compoundPaddingRight,
+                    scrollY + height - totalPaddingBottom,
+                ) {
+                    // 2. Indentation guides on logical line starts
                     for (line in first..last) {
                         val start = codeLayout.getLineStart(line)
+                        if (line > 0 && start > 0 && source[start - 1] != '\n') continue
                         val end = codeLayout.getLineEnd(line).coerceAtMost(source.length)
                         val top = (totalPaddingTop + codeLayout.getLineTop(line)).toFloat()
                         val bottom = (totalPaddingTop + codeLayout.getLineBottom(line)).toFloat()
@@ -260,15 +334,40 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
                                 '\t' -> spaces = 0
                                 else -> break
                             }
-                            // Draw at the start of the indentation step, including tabs of platform width.
                             val guideIndex = if (source[index] == '\t') index else index - 3
                             val x = origin + codeLayout.getPrimaryHorizontal(guideIndex)
                             canvas.drawLine(x, top, x, bottom, guidePaint)
                         }
                     }
+
+                    // 3. Matching { } block brace highlight
+                    if (selectionStart >= 0 && selectionStart == selectionEnd) {
+                        val match = NopenSyntax.findMatchingBrace(source, cursorPos)
+                        if (match != null) {
+                            val glyphWidth = paint.measureText("{")
+                            drawBraceBox(canvas, codeLayout, origin, glyphWidth, match.first)
+                            drawBraceBox(canvas, codeLayout, origin, glyphWidth, match.second)
+                        }
+                    }
                 }
             }
             super.onDraw(canvas)
+        }
+
+        private fun drawBraceBox(
+            canvas: Canvas,
+            codeLayout: android.text.Layout,
+            origin: Float,
+            glyphWidth: Float,
+            offset: Int,
+        ) {
+            val line = codeLayout.getLineForOffset(offset)
+            val x = origin + codeLayout.getPrimaryHorizontal(offset)
+            val top = (totalPaddingTop + codeLayout.getLineTop(line)).toFloat()
+            val bottom = (totalPaddingTop + codeLayout.getLineBottom(line)).toFloat()
+            braceRect.set(x - 1f, top + 1f, x + glyphWidth + 1f, bottom - 1f)
+            canvas.drawRoundRect(braceRect, braceRadius, braceRadius, braceFillPaint)
+            canvas.drawRoundRect(braceRect, braceRadius, braceRadius, braceBorderPaint)
         }
     }
 
@@ -287,13 +386,38 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val layout = textField.layout ?: return
+            val source = textField.text ?: return
             paint.textSize = textField.textSize
             val top = textField.totalPaddingTop - textField.scrollY
-            val first = layout.getLineForVertical(-top)
-            val last = layout.getLineForVertical(height - top)
+            val first = layout.getLineForVertical(-top).coerceIn(0, (layout.lineCount - 1).coerceAtLeast(0))
+            val last = layout.getLineForVertical(height - top).coerceIn(0, (layout.lineCount - 1).coerceAtLeast(0))
+
+            // Count logical lines preceding the first visible visual line so wrapped lines align 1:1 with logical numbers.
+            val firstStart = layout.getLineStart(first).coerceIn(0, source.length)
+            var logicalLine = 1
+            for (k in 0 until firstStart) {
+                if (source[k] == '\n') logicalLine++
+            }
+            val cursorPos = textField.selectionStart.coerceIn(0, source.length)
+            var activeLogicalLine = 1
+            for (k in 0 until cursorPos) {
+                if (source[k] == '\n') activeLogicalLine++
+            }
+
+            val rightX = (width - context.dp(9)).toFloat()
             for (line in first..last) {
-                canvas.drawText((line + 1).toString(), (width - context.dp(9)).toFloat(),
-                    (top + layout.getLineBaseline(line)).toFloat(), paint)
+                val lineStart = layout.getLineStart(line).coerceIn(0, source.length)
+                val isLogicalStart = line == 0 || (lineStart > 0 && source[lineStart - 1] == '\n')
+                if (isLogicalStart) {
+                    paint.color = if (logicalLine == activeLogicalLine) Palette.syntaxVariable else Palette.muted
+                    canvas.drawText(
+                        logicalLine.toString(),
+                        rightX,
+                        (top + layout.getLineBaseline(line)).toFloat(),
+                        paint,
+                    )
+                    logicalLine++
+                }
             }
             paint.color = Palette.border
             canvas.drawLine(width - 1f, 0f, width - 1f, height.toFloat(), paint)

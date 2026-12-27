@@ -149,7 +149,7 @@ class PackageManagerTest {
             File("../../topluyo-ns/build/topluyo-bot.nbl"),
         ).firstOrNull { it.isFile } ?: File("../topluyo-ns/build/topluyo-bot.nbl")
         val realIndexFile = File(nsPackagesRoot, "index.json")
-        val realManifestFile = File(nsPackagesRoot, "packages/topluyo-bot/0.2.1/manifest.json")
+        val realManifestFile = File(nsPackagesRoot, "packages/topluyo-bot/0.3.0/manifest.json")
 
         val useRealRepos = realIndexFile.isFile && realManifestFile.isFile && topluyoNblFile.isFile
         val nblBytes = if (useRealRepos) topluyoNblFile.readBytes() else "MOCK-TOPLUYO-NBL".toByteArray()
@@ -161,7 +161,7 @@ class PackageManagerTest {
                 .put("schema", 1)
                 .put("id", "topluyo-bot")
                 .put("name", "Topluyo Bot SDK")
-                .put("version", "0.2.1")
+                .put("version", "0.3.0")
                 .put("minOsApi", "3.5")
                 .put("module", "topluyo")
                 .put("namespace", "Topluyo")
@@ -182,12 +182,12 @@ class PackageManagerTest {
                         )
                         .put(
                             JSONObject()
-                                .put("name", "Oturum Aç")
-                                .put("symbol", "oturum aç")
+                                .put("name", "Başlat")
+                                .put("symbol", "başlat")
                                 .put("kind", "fiil")
                                 .put("params", JSONArray().put(JSONObject().put("name", "Token").put("type", "Yazı")))
                                 .put("returns", "Tam Sayı")
-                                .put("summary", "Bot oturumu açar."),
+                                .put("summary", "Bot oturumu başlatır."),
                         ),
                 )
                 .toString()
@@ -207,14 +207,14 @@ class PackageManagerTest {
         } else {
             JSONObject()
                 .put("schema", 1)
-                .put("updatedAt", "2026-12-26T16:40:00Z")
+                .put("updatedAt", "2026-12-27T06:05:00Z")
                 .put(
                     "packages",
                     JSONArray().put(
                         JSONObject()
                             .put("id", "topluyo-bot")
                             .put("name", "Topluyo Bot SDK")
-                            .put("version", "0.2.1")
+                            .put("version", "0.3.0")
                             .put("minOsApi", "3.5")
                             .put("policies", JSONArray().put("os:ag"))
                             .put("repo", "https://github.com/nopenstudio/topluyo-ns")
@@ -222,7 +222,7 @@ class PackageManagerTest {
                             .put("sha256", expectedSha)
                             .put("protocolStatus", "LIVE_VERIFIED")
                             .put("summary", "Topluyo Bot SDK")
-                            .put("manifestPath", "packages/topluyo-bot/0.2.1/manifest.json"),
+                            .put("manifestPath", "packages/topluyo-bot/0.3.0/manifest.json"),
                     ),
                 )
                 .toString()
@@ -230,9 +230,9 @@ class PackageManagerTest {
 
         server
             .route("/index.json") { MockHttpResponse(200, indexJson.toByteArray(Charsets.UTF_8)) }
-            .route("/packages/topluyo-bot/0.2.1/manifest.json") { MockHttpResponse(200, manifestRaw.toByteArray(Charsets.UTF_8)) }
+            .route("/packages/topluyo-bot/0.3.0/manifest.json") { MockHttpResponse(200, manifestRaw.toByteArray(Charsets.UTF_8)) }
             .route("/artifacts/topluyo-bot.nbl") { MockHttpResponse(200, nblBytes) }
-            .route("/artifacts/topluyo-bot-0.3.0.nbl") { MockHttpResponse(200, nblV2Bytes) }
+            .route("/artifacts/topluyo-bot-0.3.1.nbl") { MockHttpResponse(200, nblV2Bytes) }
             .start()
 
         val cacheDir = Files.createTempDirectory("nopen-pkg-e2e-").toFile()
@@ -245,7 +245,7 @@ class PackageManagerTest {
             val fetched = manager.fetchCatalog(catalogUrl)
             assertFalse(fetched.fromCache)
             val pkg = fetched.index.packages.single { it.id == "topluyo-bot" }
-            assertEquals("0.2.1", pkg.version)
+            assertEquals("0.3.0", pkg.version)
             assertEquals("3.5", pkg.minOsApi)
             assertEquals(listOf("os:ag"), pkg.policies)
             assertEquals(expectedSha, pkg.sha256)
@@ -254,7 +254,7 @@ class PackageManagerTest {
             val installed = manager.install(workspace, pkg, catalogUrl)
             assertEquals("libs/topluyo-bot.nbl", installed.libRelativePath)
             assertEquals(expectedSha, installed.sha256)
-            if (useRealRepos) assertEquals(17, installed.exportsCount) else assertTrue(installed.exportsCount >= 2)
+            if (useRealRepos) assertEquals(22, installed.exportsCount) else assertTrue(installed.exportsCount >= 2)
 
             val libNode = workspace.resolve("libs/topluyo-bot.nbl")
             assertNotNull(libNode)
@@ -264,40 +264,40 @@ class PackageManagerTest {
             val manifest = ProjectManifest.parse(workspace.sourceSnapshot(ProjectManifest.FILE_NAME))
             val dep = manifest.dependencies["topluyo-bot"]
             assertNotNull(dep)
-            assertEquals("0.2.1", dep!!.version)
+            assertEquals("0.3.0", dep!!.version)
             assertEquals(expectedSha, dep.sha256)
             assertTrue("os:ag" in dep.policies)
             assertTrue("os:ag" in manifest.policies)
 
-            // 4. Verify dynamic editor completion for cached .nbl exports (qualified + short + Temel Al) AND API 3.5 verbs
+            // 4. Verify dynamic editor completion for cached .nbl exports (qualified + short + Temel Al) AND spaced API 3.5 verbs
             val exportItems = manager.cachedCompletionItems(workspace)
             val sdkItems = SdkCatalog.toCompletionItems(SdkCatalog.networkVerbs)
             val temelSuggestions = CodeCompletion.suggest("Topluyo", 7, sdkItems, exportItems)
             assertTrue(temelSuggestions.any { it.insertText == "Topluyo'yu Temel Al." })
             val tokenSuggestions = CodeCompletion.suggest("Topluyo.Token", 13, sdkItems, exportItems)
             assertTrue(tokenSuggestions.any { it.label == "Topluyo.Token Adı" && it.insertText == "Topluyo'daki Token Adı" })
-            val shortSuggestions = CodeCompletion.suggest("Oturum", 6, sdkItems, exportItems)
-            assertTrue(shortSuggestions.any { it.label == "Oturum Aç" && it.insertText == "Oturum Aç" })
-            val httpSuggestions = CodeCompletion.suggest("HTTP.Gön", 8, sdkItems, exportItems)
-            assertTrue(httpSuggestions.any { it.label == "HTTP.Gönder" && it.insertText == "HTTP'deki Gönder" })
-            val wsSuggestions = CodeCompletion.suggest("WebSocket.Bek", 13, sdkItems, exportItems)
-            assertTrue(wsSuggestions.any { it.label == "WebSocket.Bekle" && it.insertText == "WebSocket'teki Bekle" })
+            val shortSuggestions = CodeCompletion.suggest("Başlat", 6, sdkItems, exportItems)
+            assertTrue(shortSuggestions.any { it.label == "Başlat" && it.insertText == "Başlat" })
+            val httpSuggestions = CodeCompletion.suggest("HTTP.İstek", 10, sdkItems, exportItems)
+            assertTrue(httpSuggestions.any { it.label == "HTTP.İstek Oluştur" && it.insertText == "HTTP'deki İstek Oluştur" })
+            val wsSuggestions = CodeCompletion.suggest("WebSocket.Metin", 15, sdkItems, exportItems)
+            assertTrue(wsSuggestions.any { it.label == "WebSocket.Metin Gönder" && it.insertText == "WebSocket'teki Metin Gönder" })
 
-            // Verify NopenSyntax highlights Temel Al as KEYWORD and Topluyo/API 3.5 symbols as SDK
+            // Verify NopenSyntax highlights Temel Al as KEYWORD and call targets as CALL_TARGET
             val sample = "Topluyo'yu Temel Al. Topluyo'daki Token Adı. HTTP'deki Gönder."
             val tokens = NopenSyntax.tokenize(sample, extraSymbols = manager.cachedExportNames(workspace))
             assertTrue(tokens.any { it.kind == NopenSyntax.Kind.KEYWORD && sample.substring(it.start, it.end) == "Temel Al" })
-            assertTrue(tokens.any { it.kind == NopenSyntax.Kind.SDK })
+            assertTrue(tokens.any { it.kind == NopenSyntax.Kind.CALL_TARGET && sample.substring(it.start, it.end) == "Gönder" })
 
-            // 5. Update package to v0.3.0
+            // 5. Update package to v0.3.1
             val v2Pkg = pkg.copy(
-                version = "0.3.0",
-                url = "http://127.0.0.1:$port/artifacts/topluyo-bot-0.3.0.nbl",
+                version = "0.3.1",
+                url = "http://127.0.0.1:$port/artifacts/topluyo-bot-0.3.1.nbl",
                 sha256 = shaV2,
                 manifestPath = null,
             )
             manager.install(workspace, v2Pkg, catalogUrl)
-            assertEquals("0.3.0", workspace.manifest()!!.dependencies["topluyo-bot"]?.version)
+            assertEquals("0.3.1", workspace.manifest()!!.dependencies["topluyo-bot"]?.version)
             assertEquals(shaV2, workspace.manifest()!!.dependencies["topluyo-bot"]?.sha256)
             assertArrayEquals(nblV2Bytes, workspace.resolve("libs/topluyo-bot.nbl")!!.readBinary())
 

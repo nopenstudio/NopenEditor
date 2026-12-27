@@ -42,6 +42,10 @@ jobs:
         run: ./scripts/build-canonical-compiler.sh
         env:
           NOPEN_RUNTIME_TOKEN: ${{ secrets.NOPEN_RUNTIME_TOKEN }}
+      - name: Nopen Dil Standardı (ns-style-check)
+        run: |
+          python3 scripts/ns-style-check.py --self-test
+          python3 scripts/ns-style-check.py
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - run: ./scripts/test-native-host.sh
       - run: bash scripts/verify-debug-apks.sh

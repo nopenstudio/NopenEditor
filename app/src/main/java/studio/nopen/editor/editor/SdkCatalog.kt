@@ -21,37 +21,37 @@ internal object SdkCatalog {
     val networkVerbs: List<VerbDescriptor> = listOf(
         VerbDescriptor("os.ag", "Ağ.Aç", "ağaç"),
         VerbDescriptor("os.ag", "Ağ.Bağlan", "ağbağlan"),
-        VerbDescriptor("os.ag", "Ağ.TLSBağlan", "ağtlsbağlan"),
+        VerbDescriptor("os.ag", "Ağ.TLS Bağlan", "ağtlsbağlan"),
         VerbDescriptor("os.ag", "Ağ.Gönder", "ağgönder"),
-        VerbDescriptor("os.ag", "Ağ.BaytGönder", "ağbaytgönder"),
+        VerbDescriptor("os.ag", "Ağ.Bayt Gönder", "ağbaytgönder"),
         VerbDescriptor("os.ag", "Ağ.Al", "ağal"),
-        VerbDescriptor("os.ag", "Ağ.BaytAl", "ağbaytal"),
+        VerbDescriptor("os.ag", "Ağ.Bayt Al", "ağbaytal"),
         VerbDescriptor("os.ag", "Ağ.Durum", "ağdurum"),
-        VerbDescriptor("os.ag", "Ağ.UDPAç", "ağudpaç"),
-        VerbDescriptor("os.ag", "Ağ.UDPGönder", "ağudpgönder"),
-        VerbDescriptor("os.ag", "Ağ.UDPAl", "ağudpal"),
+        VerbDescriptor("os.ag", "Ağ.UDP Aç", "ağudpaç"),
+        VerbDescriptor("os.ag", "Ağ.UDP Gönder", "ağudpgönder"),
+        VerbDescriptor("os.ag", "Ağ.UDP Al", "ağudpal"),
         VerbDescriptor("os.ag", "Ağ.Kapat", "ağkapat"),
-        VerbDescriptor("os.ag", "HTTP.İstekOluştur", "httpistekoluştur"),
-        VerbDescriptor("os.ag", "HTTP.BaşlıkEkle", "httpbaşlıkekle"),
-        VerbDescriptor("os.ag", "HTTP.GövdeAyarla", "httpgövdeayarla"),
-        VerbDescriptor("os.ag", "HTTP.BaytGövdeAyarla", "httpbaytgövdeayarla"),
-        VerbDescriptor("os.ag", "HTTP.ZamanAşımıAyarla", "httpzamanaşımıayarla"),
+        VerbDescriptor("os.ag", "HTTP.İstek Oluştur", "httpistekoluştur"),
+        VerbDescriptor("os.ag", "HTTP.Başlık Ekle", "httpbaşlıkekle"),
+        VerbDescriptor("os.ag", "HTTP.Gövde Ayarla", "httpgövdeayarla"),
+        VerbDescriptor("os.ag", "HTTP.Bayt Gövde Ayarla", "httpbaytgövdeayarla"),
+        VerbDescriptor("os.ag", "HTTP.Zaman Aşımı Ayarla", "httpzamanaşımıayarla"),
         VerbDescriptor("os.ag", "HTTP.Gönder", "httpgönder"),
-        VerbDescriptor("os.ag", "HTTP.DurumKodu", "httpdurumkodu"),
-        VerbDescriptor("os.ag", "HTTP.BaşlıkAl", "httpbaşlıkal"),
+        VerbDescriptor("os.ag", "HTTP.Durum Kodu", "httpdurumkodu"),
+        VerbDescriptor("os.ag", "HTTP.Başlık Al", "httpbaşlıkal"),
         VerbDescriptor("os.ag", "HTTP.Başlıklar", "httpbaşlıklar"),
         VerbDescriptor("os.ag", "HTTP.Gövde", "httpgövde"),
-        VerbDescriptor("os.ag", "HTTP.BaytGövde", "httpbaytgövde"),
-        VerbDescriptor("os.ag", "HTTP.SorguKodla", "httpsorgukodla"),
+        VerbDescriptor("os.ag", "HTTP.Bayt Gövde", "httpbaytgövde"),
+        VerbDescriptor("os.ag", "HTTP.Sorgu Kodla", "httpsorgukodla"),
         VerbDescriptor("os.ag", "HTTP.Kapat", "httpkapat"),
         VerbDescriptor("os.ag", "WebSocket.Bağlan", "websocketbağlan"),
-        VerbDescriptor("os.ag", "WebSocket.MetinGönder", "websocketmetingönder"),
-        VerbDescriptor("os.ag", "WebSocket.BaytGönder", "websocketbaytgönder"),
-        VerbDescriptor("os.ag", "WebSocket.PingGönder", "websocketpinggönder"),
+        VerbDescriptor("os.ag", "WebSocket.Metin Gönder", "websocketmetingönder"),
+        VerbDescriptor("os.ag", "WebSocket.Bayt Gönder", "websocketbaytgönder"),
+        VerbDescriptor("os.ag", "WebSocket.Ping Gönder", "websocketpinggönder"),
         VerbDescriptor("os.ag", "WebSocket.Bekle", "websocketbekle"),
         VerbDescriptor("os.ag", "WebSocket.Al", "websocketal"),
-        VerbDescriptor("os.ag", "WebSocket.BaytAl", "websocketbaytal"),
-        VerbDescriptor("os.ag", "WebSocket.KapatKodu", "websocketkapatkodu"),
+        VerbDescriptor("os.ag", "WebSocket.Bayt Al", "websocketbaytal"),
+        VerbDescriptor("os.ag", "WebSocket.Kapat Kodu", "websocketkapatkodu"),
         VerbDescriptor("os.ag", "WebSocket.Kapat", "websocketkapat"),
     )
 
@@ -174,7 +174,9 @@ internal object CodeCompletion {
             val labelNorm = normalizeQuery(item.label)
             val insertNorm = normalizeQuery(item.insertText)
             val tailNorm = normalizeQuery(item.label.substringAfterLast('.'))
+            val isTemelAl = item.insertText.endsWith("Temel Al.")
             val rank = when {
+                isTemelAl && "." !in normalized && labelNorm.startsWith(normalized) -> -1
                 labelNorm.startsWith(normalized) -> 0
                 insertNorm.startsWith(normalized) -> 1
                 tailNorm.startsWith(normalized) -> 2

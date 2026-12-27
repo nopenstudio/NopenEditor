@@ -261,13 +261,13 @@ class NativeHostRuntimeTest {
         val filesDir = Files.createTempDirectory("nopen-files-dir-").toFile()
         try {
             val runtime = NativeNopenRuntime(filesDir)
-            val prefix = "Alan: Kayıt Yetkisi >> Dosya'daki KayıtlarıAç."
+            val prefix = "Alan: Kayıt Yetkisi >> Dosya'daki Kayıtları Aç."
             val good = prefix + "\n" + """
                 Alan, "örnek.txt", "içerik" >> Dosya'daki Kaydet.
                 Depo Alanı: Kayıt Yetkisi, "veri.nkv" >> Depo'daki Aç.
                 İçerik: "değer" ile Bayt'taki Metinden.
                 Depo Alanı, "anahtar", İçerik >> Depo'daki Koy.
-                Depo Alanı >> Depo'daki TopluKaydet.
+                Depo Alanı >> Depo'daki Toplu Kaydet.
                 Depo Alanı >> Depo'daki Kapat.
                 Alan, "örnek.txt" >> Dosya'daki Oku tut.
             """.trimIndent()
@@ -287,8 +287,8 @@ class NativeHostRuntimeTest {
             val assets = File(sandbox, "assets")
             File(assets, "örnek.txt").writeText("salt okunur")
             val (read, _) = compileCanonical("""
-                Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.
-                Varlık, "örnek.txt" >> Dosya'daki VarlıkOku tut.
+                Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.
+                Varlık, "örnek.txt" >> Dosya'daki Varlık Oku tut.
             """.trimIndent(), "", sdk = true)
             val found = Events()
             runtime.start(request.copy(bytecode = read), found).use {
@@ -308,8 +308,8 @@ class NativeHostRuntimeTest {
                 prefix + "\nAlan, \"bağ\", \"yaz\" >> Dosya'daki Kaydet.",
                 "Kayıt Yetkisi, \"../outside\" >> Depo'daki Aç.",
                 "Kayıt Yetkisi, \"bağ\" >> Depo'daki Aç.",
-                "Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.\nVarlık, \"bağ\" >> Dosya'daki VarlıkOku tut.",
-                "Varlık: Varlık Yetkisi >> Dosya'daki VarlıklarıAç.\nVarlık, \"örnek.txt\", \"yaz\" >> Dosya'daki Kaydet.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.\nVarlık, \"bağ\" >> Dosya'daki Varlık Oku tut.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.\nVarlık, \"örnek.txt\", \"yaz\" >> Dosya'daki Kaydet.",
             )
             for (source in blocked) {
                 val (app, _) = compileCanonical(source, "", sdk = true)
@@ -410,9 +410,9 @@ class NativeHostRuntimeTest {
             val port = server.port
             val source = """
                 Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                İstek: Oturum, "GET", "http://127.0.0.1:$port/ping" >> HTTP'deki İstekOluştur.
+                İstek: Oturum, "GET", "http://127.0.0.1:$port/ping" >> HTTP'deki İstek Oluştur.
                 Yanıt: İstek >> HTTP'deki Gönder.
-                (Yanıt >> HTTP'deki DurumKodu) tut.
+                (Yanıt >> HTTP'deki Durum Kodu) tut.
                 (Yanıt >> HTTP'deki Gövde) tut.
                 Yanıt >> HTTP'deki Kapat.
                 İstek >> HTTP'deki Kapat.
@@ -526,7 +526,7 @@ class NativeHostRuntimeTest {
             val source = """
                 Oturum: Ağ Yetkisi >> Ağ'daki Aç.
                 Ws: Oturum, "ws://127.0.0.1:$port/chat", "", 5000 >> WebSocket'teki Bağlan.
-                Ws, "selam" >> WebSocket'teki MetinGönder.
+                Ws, "selam" >> WebSocket'teki Metin Gönder.
                 Olay: Ws, 5000 >> WebSocket'teki Bekle.
                 Olay tut.
                 Mesaj: Ws, 5000 >> WebSocket'teki Al.
@@ -631,9 +631,9 @@ class NativeHostRuntimeTest {
 
                 val okSource = """
                     Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/secure" >> HTTP'deki İstekOluştur.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/secure" >> HTTP'deki İstek Oluştur.
                     Yanıt: İstek >> HTTP'deki Gönder.
-                    (Yanıt >> HTTP'deki DurumKodu) tut.
+                    (Yanıt >> HTTP'deki Durum Kodu) tut.
                     (Yanıt >> HTTP'deki Gövde) tut.
                     Yanıt >> HTTP'deki Kapat.
                     İstek >> HTTP'deki Kapat.
@@ -674,7 +674,7 @@ class NativeHostRuntimeTest {
                 // 3. F2: HTTPS -> HTTP redirect downgrade -> REJECT even if both ports are allowlisted
                 val f2Source = """
                     Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/downgrade" >> HTTP'deki İstekOluştur.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/downgrade" >> HTTP'deki İstek Oluştur.
                     Yanıt: İstek >> HTTP'deki Gönder.
                     (Yanıt >> HTTP'deki Gövde) tut.
                 """.trimIndent()
@@ -698,7 +698,7 @@ class NativeHostRuntimeTest {
                 // 4. F1: Unclean TCP EOF without TLS close_notify -> REJECT
                 val f1Source = """
                     Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$f1Port/" >> HTTP'deki İstekOluştur.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$f1Port/" >> HTTP'deki İstek Oluştur.
                     Yanıt: İstek >> HTTP'deki Gönder.
                     (Yanıt >> HTTP'deki Gövde) tut.
                 """.trimIndent()
@@ -774,8 +774,8 @@ class NativeHostRuntimeTest {
             val httpSource = """
                 "http-basladi" >> yazdır.
                 Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                İstek: Oturum, "GET", "http://127.0.0.1:$httpPort/stall" >> HTTP'deki İstekOluştur.
-                İstek, 30000 >> HTTP'deki ZamanAşımıAyarla.
+                İstek: Oturum, "GET", "http://127.0.0.1:$httpPort/stall" >> HTTP'deki İstek Oluştur.
+                İstek, 30000 >> HTTP'deki Zaman Aşımı Ayarla.
                 Yanıt: İstek >> HTTP'deki Gönder.
                 9 tut.
             """.trimIndent()
