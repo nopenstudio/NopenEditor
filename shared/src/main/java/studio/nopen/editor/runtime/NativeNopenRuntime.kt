@@ -39,6 +39,7 @@ object NativeCalls {
 @Keep
 interface NativeCallbacks {
     fun output(bytes: ByteArray)
+    fun outputRaw(bytes: ByteArray) = output(bytes)
     fun input(capacity: Int): ByteArray
     fun error(status: Int, function: Int, pc: Int, message: ByteArray)
     fun clear() = Unit
@@ -133,6 +134,10 @@ class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridg
 
         override fun output(bytes: ByteArray) = lock.withLock {
             if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8)))
+        }
+
+        override fun outputRaw(bytes: ByteArray) = lock.withLock {
+            if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8), inline = true))
         }
 
         override fun clear() = lock.withLock {

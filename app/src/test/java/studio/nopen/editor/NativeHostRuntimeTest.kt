@@ -19,6 +19,7 @@ import studio.nopen.editor.project.api35Examples
 import studio.nopen.editor.project.nsDemoSource
 import studio.nopen.editor.project.bclExamples
 import studio.nopen.editor.runtime.AppPolicyInspector
+import studio.nopen.editor.runtime.ConsoleBuffer
 import studio.nopen.editor.runtime.ConsoleLine
 import studio.nopen.editor.runtime.NativeCalls
 import studio.nopen.editor.runtime.NativeCallbacks
@@ -878,6 +879,29 @@ class NativeHostRuntimeTest {
             assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
             val out = events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
             assertEquals(listOf("TOPLUYO_BOT_TOKEN", "TOPLUYO_BOT_TOKEN"), out)
+        }
+    }
+
+    @Test fun builtInLowercaseBasPrintsImmediatelyWithoutAutoNewline() {
+        val source = """
+            "Merhaba " >> bas.
+            "Dünya" >> bas.
+            "!" >> yazdır.
+            "İkinci satır" >> bas.
+        """.trimIndent()
+        val (app, _) = compileCanonical(source, "", sdk = false)
+        val events = Events()
+        NativeNopenRuntime().start(NopenRuntimeBridge.Request("bas-inline", "main.ns", "", bytecode = app), events).use {
+            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+            val emitted = events.lines.toList()
+            val buffer = ConsoleBuffer()
+            emitted.forEach(buffer::append)
+            val rendered = buffer.snapshot().map { it.text }
+            assertEquals(listOf("Merhaba Dünya!", "İkinci satır"), rendered)
+            assertTrue(emitted[0].inline)
+            assertTrue(emitted[1].inline)
+            assertFalse(emitted[2].inline)
+            assertTrue(emitted[3].inline)
         }
     }
 
