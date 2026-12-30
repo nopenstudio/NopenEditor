@@ -121,43 +121,41 @@ internal class PackageManager(
         if (existing != null && existing.isDirectory) {
             throw PackageSecurityException("Hedef kütüphane yolu bir klasör olamaz: $fileName")
         }
-        val target = existing ?: libsDirNode.createFile(fileName)
-        val baseline = existing?.readBinary() ?: ByteArray(0)
-        target.writeBinary(nblBytes, baseline)
-
-        // Update nopen.project.json dependencies + required policies.
         val combinedPolicies = (pkg.policies + manifest?.policies.orEmpty()).distinct()
-        updateProjectManifest(
-            manifestNode = projectManifestNode,
-            previousRaw = rawProjectManifest,
-            mutate = { json ->
-                val path = ProjectManifest.dependencyPath(projectManifest.libsDir, id)
-                val paths = json.optJSONArray("dependencies") ?: JSONArray()
-                if ((0 until paths.length()).none { paths.getString(it) == path }) paths.put(path)
-                json.put("dependencies", paths)
-                val deps = json.optJSONObject(ProjectManifest.PACKAGE_METADATA)
-                    ?: JSONObject().also { json.put(ProjectManifest.PACKAGE_METADATA, it) }
-                deps.put(
-                    id,
-                    JSONObject()
-                        .put("version", pkg.version)
-                        .put("sha256", expectedSha)
-                        .put("url", pkg.url)
-                        .put("policies", JSONArray(combinedPolicies)),
-                )
-                val existingPolicies = mutableListOf<String>()
-                json.optJSONArray("policies")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val p = arr.optString(i).trim()
-                        if (p.isNotEmpty()) existingPolicies += p
-                    }
+        val updatedManifest = editProjectManifest(rawProjectManifest) { json ->
+            val path = ProjectManifest.dependencyPath(projectManifest.libsDir, id)
+            val paths = json.optJSONArray("dependencies") ?: JSONArray()
+            if ((0 until paths.length()).none { paths.getString(it) == path }) paths.put(path)
+            json.put("dependencies", paths)
+            val deps = json.optJSONObject(ProjectManifest.PACKAGE_METADATA)
+                ?: JSONObject().also { json.put(ProjectManifest.PACKAGE_METADATA, it) }
+            val record = deps.optJSONObject(id) ?: JSONObject().also { deps.put(id, it) }
+            record.put("version", pkg.version)
+                .put("sha256", expectedSha)
+                .put("url", pkg.url)
+                .put("policies", JSONArray(combinedPolicies))
+            val existingPolicies = projectManifest.policies
+            val mergedPolicies = (existingPolicies + combinedPolicies).distinct()
+            if (mergedPolicies.isNotEmpty()) json.put("policies", JSONArray(mergedPolicies))
+        }
+
+        val baseline = existing?.readBinary() ?: ByteArray(0)
+        val target = existing ?: libsDirNode.createFile(fileName)
+        var written = false
+        try {
+            target.writeBinary(nblBytes, baseline)
+            written = true
+            projectManifestNode.writeText(updatedManifest, rawProjectManifest)
+        } catch (failure: Exception) {
+            runCatching {
+                if (existing == null && target.readBinary().contentEquals(if (written) nblBytes else baseline)) {
+                    target.delete()
+                } else if (existing != null && written) {
+                    target.writeBinary(baseline, nblBytes)
                 }
-                val mergedPolicies = (existingPolicies + combinedPolicies).distinct()
-                if (mergedPolicies.isNotEmpty()) {
-                    json.put("policies", JSONArray(mergedPolicies))
-                }
-            },
-        )
+            }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
         if (ProjectManifest.FILE_NAME in workspace.tabPaths) {
             runCatching { workspace.open(ProjectManifest.FILE_NAME, refreshClean = true) }
         }
@@ -183,7 +181,7 @@ internal class PackageManager(
         val removedDep = parsed.dependencies[id]
 
         val libsDirNode = findSubdirectory(workspace.root, parsed.libsDir)
-        libsDirNode?.child("$id.nbl")?.takeUnless { it.isDirectory }?.delete()
+        val target = libsDirNode?.child("$id.nbl")?.takeUnless { it.isDirectory }
 
         val remainingDepPolicies = parsed.dependencies
             .filterKeys { it != id }
@@ -192,25 +190,22 @@ internal class PackageManager(
             .toSet()
         val policiesToDrop = removedDep?.policies.orEmpty().filter { it !in remainingDepPolicies }.toSet()
 
-        updateProjectManifest(
-            manifestNode = manifestNode,
-            previousRaw = raw,
-            mutate = { json ->
-                val path = ProjectManifest.dependencyPath(parsed.libsDir, id)
-                json.put("dependencies", JSONArray(parsed.dependencyPaths.filterNot { it == path }))
-                json.optJSONObject(ProjectManifest.PACKAGE_METADATA)?.remove(id)
-                if (policiesToDrop.isNotEmpty()) {
-                    json.optJSONArray("policies")?.let { arr ->
-                        val kept = mutableListOf<String>()
-                        for (i in 0 until arr.length()) {
-                            val p = arr.optString(i).trim()
-                            if (p.isNotEmpty() && p !in policiesToDrop) kept += p
-                        }
-                        if (kept.isEmpty()) json.remove("policies") else json.put("policies", JSONArray(kept))
-                    }
-                }
-            },
-        )
+        val updatedManifest = editProjectManifest(raw) { json ->
+            val path = ProjectManifest.dependencyPath(parsed.libsDir, id)
+            json.put("dependencies", JSONArray(parsed.dependencyPaths.filterNot { it == path }))
+            json.optJSONObject(ProjectManifest.PACKAGE_METADATA)?.remove(id)
+            if (policiesToDrop.isNotEmpty()) {
+                val kept = parsed.policies.filterNot { it in policiesToDrop }
+                if (kept.isEmpty()) json.remove("policies") else json.put("policies", JSONArray(kept))
+            }
+        }
+        manifestNode.writeText(updatedManifest, raw)
+        try {
+            target?.delete()
+        } catch (failure: Exception) {
+            runCatching { manifestNode.writeText(raw, updatedManifest) }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
         if (ProjectManifest.FILE_NAME in workspace.tabPaths) {
             runCatching { workspace.open(ProjectManifest.FILE_NAME, refreshClean = true) }
         }
@@ -283,15 +278,11 @@ internal class PackageManager(
         return File(manifestsDir, "$id-$safeVersion.json")
     }
 
-    private fun updateProjectManifest(
-        manifestNode: WorkspaceNode,
-        previousRaw: String,
-        mutate: (JSONObject) -> Unit,
-    ) {
+    private fun editProjectManifest(previousRaw: String, mutate: (JSONObject) -> Unit): String {
         val json = JSONObject(previousRaw)
         ProjectManifest.migrateDependencies(json)
         mutate(json)
-        manifestNode.writeText(json.toString(2) + "\n", previousRaw)
+        return (json.toString(2) + "\n").also { ProjectManifest.parse(it) }
     }
 
     private fun ensureSubdirectory(root: WorkspaceNode, path: String): WorkspaceNode =
