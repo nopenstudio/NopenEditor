@@ -34,3 +34,7 @@ bash scripts/verify-debug-apks.sh
 ```
 
 Üretilen APK dosyaları git geçmişine eklenmez (`APK_HISTORY=0`); yayınlar GitHub Actions üzerinden [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasına `SHA256SUMS.txt` ile birlikte yüklenir.
+
+## Lisans
+
+Nopen Editor ve Nopen Runtime kaynakları [Apache-2.0](LICENSE) ile lisanslanır. Editördeki Topluyo Bot Şablonu’nun ürettiği NopenScript bot kaynak örneği ve [Topluyo Bot SDK](https://github.com/nopenstudio/topluyo-ns) [MIT](LICENSES/MIT.txt) kapsamındadır. Üçüncü taraf bileşenleri kendi bildirimlerini taşır. [Telif bildirimi](NOTICE)
