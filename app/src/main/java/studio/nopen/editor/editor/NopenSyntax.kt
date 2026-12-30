@@ -10,14 +10,38 @@ internal object NopenSyntax {
         NUMBER,
         OPERATOR,
         VARIABLE,
+        OBJECT,
+        TYPE,
+        DELIMITER,
         COMMENT,
+    }
+
+    val textColor = 0xFFD4D4D8.toInt()
+    val backgroundColor = 0xFF0B0B0D.toInt()
+    val errorColor = 0xFFFB7185.toInt()
+
+    fun colorFor(kind: Kind): Int? = when (kind) {
+        Kind.KEYWORD, Kind.OPERATOR -> 0xFFFF6B9D.toInt()
+        Kind.OBJECT -> 0xFF7DD3FC.toInt()
+        Kind.CALL_TARGET -> 0xFF5EEAD4.toInt()
+        Kind.TYPE -> 0xFFC084FC.toInt()
+        Kind.STRING -> 0xFF86EFAC.toInt()
+        Kind.NUMBER -> 0xFFC4B5FD.toInt()
+        Kind.COMMENT -> 0xFF9E9EA6.toInt()
+        Kind.DELIMITER, Kind.VARIABLE -> null
     }
 
     data class Token(val start: Int, val end: Int, val kind: Kind)
 
     private val keywords = setOf(
-        "ise", "değil", "tekrarla", "fiil", "Fiil", "oluştur", "tut", "sil", "bu",
+        "kat", "ise", "değil", "tekrarla", "fiil", "Fiil", "oluştur", "tut", "sil", "bu",
     )
+
+    private val builtinVerbs = setOf(
+        "bas", "yaz", "satıroku", "sayıyazdır", "yazıyaçevir",
+    )
+
+    private val dataTypes = setOf("Tam", "Sayı", "Ondalıklı", "Yazı", "Liste", "Byte", "Karakter", "Komut", "Boş")
 
     private val constants = setOf("Doğru", "Yanlış")
 
@@ -44,10 +68,13 @@ internal object NopenSyntax {
         extraSymbols: Set<String> = emptySet(),
     ): List<Token> = buildList {
         val len = text.length
-        val extraWordSet = if (extraSymbols.isEmpty()) emptySet() else buildSet {
+        val extraLowerVerbs = if (extraSymbols.isEmpty()) emptySet() else buildSet {
             for (sym in extraSymbols) {
-                add(sym)
-                sym.split(' ', '\t').filter { it.isNotEmpty() }.forEach { add(it) }
+                val trimmed = sym.trim()
+                if (trimmed.isNotEmpty() && trimmed[0].isLowerCase()) {
+                    add(trimmed)
+                    trimmed.split(' ', '\t').filter { it.isNotEmpty() && it[0].isLowerCase() }.forEach { add(it) }
+                }
             }
         }
 
@@ -58,6 +85,7 @@ internal object NopenSyntax {
         var prevWasOlustur = false
         var inVerbHeader = false
         var inDeclHeader = false
+        var inBareVerbName = false
 
         while (i < len) {
             val ch = text[i]
@@ -71,6 +99,7 @@ internal object NopenSyntax {
                     prevWasOlustur = false
                     inVerbHeader = false
                     inDeclHeader = false
+                    inBareVerbName = false
                 }
                 i++
                 continue
@@ -84,6 +113,7 @@ internal object NopenSyntax {
                 add(Token(start, i, Kind.COMMENT))
                 expectCallTarget = false
                 afterLocative = false
+                inBareVerbName = false
                 continue
             }
 
@@ -107,6 +137,7 @@ internal object NopenSyntax {
                 afterLocative = false
                 prevWasFiil = false
                 prevWasOlustur = false
+                inBareVerbName = false
                 continue
             }
 
@@ -118,10 +149,11 @@ internal object NopenSyntax {
                 afterLocative = false
                 prevWasFiil = false
                 prevWasOlustur = false
+                inBareVerbName = false
                 continue
             }
 
-            // Vertical bar delimiter for |Fiil Adı| or |Değişken|
+            // Vertical bar delimiter for optional |fiil adı| or |Değişken|
             if (ch == '|') {
                 add(Token(i, i + 1, Kind.OPERATOR))
                 i++
@@ -133,6 +165,7 @@ internal object NopenSyntax {
                 }
                 prevWasFiil = false
                 prevWasOlustur = false
+                inBareVerbName = false
                 expectCallTarget = false
                 afterLocative = false
                 continue
@@ -144,10 +177,11 @@ internal object NopenSyntax {
                 if ((ch == '!' || ch == '<' || ch == '>' || ch == '=') && i < len && text[i] == '=') {
                     i++
                 }
-                add(Token(start, i, Kind.OPERATOR))
+                add(Token(start, i, if (ch in "{}[]().:,") Kind.DELIMITER else Kind.OPERATOR))
                 if (ch == '.' || ch == ',' || ch == '{' || ch == '}' || ch == ')' || ch == ']' || ch == ':' || ch == '=' || ch == ';') {
                     expectCallTarget = false
                     afterLocative = false
+                    inBareVerbName = false
                 }
                 prevWasFiil = false
                 prevWasOlustur = false
@@ -172,7 +206,17 @@ internal object NopenSyntax {
                 afterLocative = false
                 prevWasFiil = false
                 prevWasOlustur = false
+                inBareVerbName = false
                 continue
+            }
+
+            if (ch == '\'' && i + 2 < len) {
+                val end = if (text[i + 1] == '\\') i + 3 else i + 2
+                if (end < len && text[end] == '\'') {
+                    add(Token(i, end + 1, Kind.STRING))
+                    i = end + 1
+                    continue
+                }
             }
 
             // Apostrophe suffix directly after an identifier (handled below, fallback here if standalone)
@@ -189,76 +233,80 @@ internal object NopenSyntax {
                 continue
             }
 
-            // Identifiers, keywords, multi-word "Temel Al", constants, call targets
+            // Identifiers, keywords, constants, templates/objects (Capitalized), and verbs (lowercase)
             if (isIdentStart(ch)) {
                 val start = i
                 i++
                 while (i < len && isIdentPart(text[i])) i++
                 val word = text.subSequence(start, i).toString()
 
-                // Two-word directive: "Temel Al"
-                if (word.equals("temel", ignoreCase = true) && !inVerbHeader && !inDeclHeader) {
-                    val alEnd = matchFollowingAl(text, i)
-                    if (alEnd > i) {
-                        add(Token(start, alEnd, Kind.KEYWORD))
-                        i = alEnd
-                        expectCallTarget = false
-                        afterLocative = false
-                        prevWasFiil = false
-                        prevWasOlustur = false
-                        continue
-                    }
-                }
-
-                // Look ahead for attached Turkish apostrophe suffix (e.g. HTTP'deki, Topluyo'yu)
+                // Look ahead for attached Turkish apostrophe suffix (e.g. HTTP'deki, Bot'un, bu'daki)
                 val suffixEnd = if (i < len && (text[i] == '\'' || text[i] == '’')) matchApostropheSuffix(text, i) else -1
                 val hasSuffix = suffixEnd > i
                 val suffixBody = if (hasSuffix) text.subSequence(i + 1, suffixEnd).toString() else ""
                 val hasLocativeSuffix = hasSuffix && suffixBody in locativeSuffixes
+                val startsLower = word[0].isLowerCase()
+
+                val isBareVerbDecl = inBareVerbName || (prevWasFiil && prevWasOlustur && startsLower)
 
                 val kind = when {
-                    inVerbHeader -> Kind.CALL_TARGET
-                    inDeclHeader -> Kind.VARIABLE
+                    inVerbHeader || isBareVerbDecl -> Kind.CALL_TARGET
+                    inDeclHeader -> Kind.OBJECT
                     word == "ile" -> Kind.OPERATOR
                     word in keywords || (aliases.isNotEmpty() && canonicalName(word) in aliases) -> Kind.KEYWORD
                     word in constants -> Kind.NUMBER
-                    hasLocativeSuffix -> Kind.VARIABLE
-                    expectCallTarget || afterLocative -> Kind.CALL_TARGET
-                    !hasSuffix && extraWordSet.isNotEmpty() && word in extraWordSet -> Kind.CALL_TARGET
+                    hasLocativeSuffix -> if (ch.isUpperCase()) Kind.OBJECT else Kind.VARIABLE
+                    !hasSuffix && word in dataTypes && !followedByDeclaration(text, i) -> Kind.TYPE
+                    ch.isUpperCase() -> Kind.OBJECT
+                    !hasSuffix && word in builtinVerbs -> Kind.CALL_TARGET
+                    expectCallTarget || afterLocative -> if (startsLower) Kind.CALL_TARGET else Kind.VARIABLE
+                    !hasSuffix && startsLower && extraLowerVerbs.isNotEmpty() && word in extraLowerVerbs -> Kind.CALL_TARGET
                     else -> Kind.VARIABLE
                 }
 
                 add(Token(start, i, kind))
 
                 when {
+                    isBareVerbDecl -> {
+                        inBareVerbName = true
+                        prevWasFiil = false
+                        prevWasOlustur = false
+                        expectCallTarget = false
+                        afterLocative = false
+                    }
                     word == "ile" -> {
                         expectCallTarget = true
                         afterLocative = false
                         prevWasFiil = false
                         prevWasOlustur = false
+                        inBareVerbName = false
                     }
                     word == "fiil" || word == "Fiil" -> {
                         prevWasFiil = true
                         prevWasOlustur = false
                         expectCallTarget = false
                         afterLocative = false
+                        inBareVerbName = false
                     }
                     word == "oluştur" -> {
                         prevWasOlustur = true
                         expectCallTarget = false
                         afterLocative = false
+                        inBareVerbName = false
                     }
                     kind == Kind.KEYWORD -> {
                         expectCallTarget = false
                         afterLocative = false
                         prevWasFiil = false
                         prevWasOlustur = false
+                        inBareVerbName = false
                     }
                     kind == Kind.NUMBER -> {
                         expectCallTarget = false
                         afterLocative = false
                         prevWasFiil = false
                         prevWasOlustur = false
+                        inBareVerbName = false
                     }
                     else -> {
                         prevWasFiil = false
@@ -269,11 +317,7 @@ internal object NopenSyntax {
                 // Emit attached apostrophe suffix as OPERATOR and arm afterLocative for 'daki/'deki/'taki/'teki
                 if (hasSuffix) {
                     add(Token(i, suffixEnd, Kind.OPERATOR))
-                    if (hasLocativeSuffix) {
-                        afterLocative = true
-                    } else {
-                        afterLocative = false
-                    }
+                    afterLocative = hasLocativeSuffix
                     i = suffixEnd
                 }
                 continue
@@ -338,22 +382,6 @@ internal object NopenSyntax {
         return null
     }
 
-    private fun matchFollowingAl(text: CharSequence, afterTemel: Int): Int {
-        val len = text.length
-        var j = afterTemel
-        while (j < len && (text[j] == ' ' || text[j] == '\t')) j++
-        if (j == afterTemel || j + 2 > len) return -1
-        val c0 = text[j]
-        val c1 = text[j + 1]
-        if ((c0 == 'A' || c0 == 'a') && (c1 == 'L' || c1 == 'l')) {
-            val end = j + 2
-            if (end == len || (!isIdentPart(text[end]) && text[end] != '\'' && text[end] != '’')) {
-                return end
-            }
-        }
-        return -1
-    }
-
     private fun matchApostropheSuffix(text: CharSequence, aposIndex: Int): Int {
         val len = text.length
         if (aposIndex >= len || (text[aposIndex] != '\'' && text[aposIndex] != '’')) return -1
@@ -374,6 +402,14 @@ internal object NopenSyntax {
             if (text[offset + k] != target[k]) return false
         }
         return true
+    }
+
+    private fun followedByDeclaration(text: CharSequence, offset: Int): Boolean {
+        var start = offset
+        while (start < text.length && (text[start] == ' ' || text[start] == '\t')) start++
+        val end = start + "oluştur".length
+        return end <= text.length && regionMatchesExact(text, start, "oluştur") &&
+            (end == text.length || !isIdentPart(text[end]))
     }
 
     private fun isIdentStart(ch: Char): Boolean = ch.isLetter() || ch == '_'

@@ -89,6 +89,49 @@ internal data class PackageExport(
     }
 }
 
+internal data class PackageTemplate(
+    val name: String,
+    val kind: String,
+    val verbs: List<PackageExport>,
+    val hooks: List<String>,
+    val summary: String,
+) {
+    fun toCompletionItems(packageId: String): List<CompletionItem> = buildList {
+        add(
+            CompletionItem(
+                label = "$name (Şablon)",
+                insertText = "$name oluştur ",
+                detail = "şablon · $summary".trim(),
+                source = packageId,
+            )
+        )
+        for (verb in verbs) {
+            val signature = verb.params.joinToString(", ") { "${it.name}: ${it.type}" }
+            val sigPart = if (signature.isEmpty()) "-> ${verb.returns}" else "($signature) -> ${verb.returns}"
+            add(
+                CompletionItem(
+                    label = "$name.${verb.name}",
+                    insertText = verb.name,
+                    detail = "$name ($sigPart) · ${verb.summary}".trim(),
+                    source = packageId,
+                    owner = name,
+                )
+            )
+        }
+        for (hook in hooks) {
+            add(
+                CompletionItem(
+                    label = "$name.$hook (Kanca)",
+                    insertText = "Fiil oluştur $hook: { }",
+                    detail = "$name olay kancası",
+                    source = packageId,
+                    owner = name,
+                )
+            )
+        }
+    }
+}
+
 internal data class PackageManifest(
     val id: String,
     val name: String,
@@ -100,6 +143,7 @@ internal data class PackageManifest(
     val policies: List<String>,
     val summary: String,
     val exports: List<PackageExport>,
+    val templates: List<PackageTemplate> = emptyList(),
 )
 
 internal object PackageValidation {
@@ -232,6 +276,55 @@ internal object PackageValidation {
                 }
             }
         }
+        val templates = buildList {
+            root.optJSONArray("templates")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val tpl = arr.getJSONObject(i)
+                    val verbs = buildList {
+                        tpl.optJSONArray("verbs")?.let { vArr ->
+                            for (j in 0 until vArr.length()) {
+                                val vObj = vArr.getJSONObject(j)
+                                val params = buildList {
+                                    vObj.optJSONArray("params")?.let { pArr ->
+                                        for (k in 0 until pArr.length()) {
+                                            val pObj = pArr.getJSONObject(k)
+                                            add(ExportParam(pObj.getString("name"), pObj.optString("type", "")))
+                                        }
+                                    }
+                                }
+                                add(
+                                    PackageExport(
+                                        name = vObj.getString("name"),
+                                        symbol = vObj.optString("symbol", vObj.getString("name").lowercase()),
+                                        kind = vObj.optString("kind", "fiil"),
+                                        params = params,
+                                        returns = vObj.optString("returns", "-"),
+                                        summary = vObj.optString("summary", ""),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    val hooks = buildList {
+                        tpl.optJSONArray("hooks")?.let { hArr ->
+                            for (j in 0 until hArr.length()) {
+                                val h = hArr.optString(j).trim()
+                                if (h.isNotEmpty()) add(h)
+                            }
+                        }
+                    }
+                    add(
+                        PackageTemplate(
+                            name = tpl.getString("name"),
+                            kind = tpl.optString("kind", "şablon"),
+                            verbs = verbs,
+                            hooks = hooks,
+                            summary = tpl.optString("summary", ""),
+                        )
+                    )
+                }
+            }
+        }
         val module = root.optString("module", id).trim()
         val namespace = root.optString("namespace", "").trim().ifEmpty {
             module.replaceFirstChar { ch -> ch.titlecase(java.util.Locale.forLanguageTag("tr")) }
@@ -247,6 +340,7 @@ internal object PackageValidation {
             policies = policies,
             summary = root.optString("summary", ""),
             exports = exports,
+            templates = templates,
         )
     }
 }

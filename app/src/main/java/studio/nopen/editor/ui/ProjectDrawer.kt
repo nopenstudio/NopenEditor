@@ -1,12 +1,15 @@
 package studio.nopen.editor.ui
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,6 +22,8 @@ import studio.nopen.editor.project.Workspace
 import studio.nopen.editor.project.WorkspaceNode
 import studio.nopen.editor.project.isWorkspaceName
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
 
 internal data class LibraryCatalogState(
     val loading: Boolean = false,
@@ -69,7 +74,9 @@ internal class ProjectDrawer(
     private var startHeight = 0
     private var dragging = false
     private var availableHeight = 0
-    private val compactHeight get() = context.dp(73)
+    private var velocityTracker: VelocityTracker? = null
+    private var spring: ValueAnimator? = null
+    private val compactHeight get() = context.dp(COMPACT_DP)
 
     init {
         orientation = VERTICAL
@@ -83,48 +90,72 @@ internal class ProjectDrawer(
                 alpha = .55f
             }, FrameLayout.LayoutParams(context.dp(36), context.dp(4), Gravity.CENTER))
             addView(handle, FrameLayout.LayoutParams(-1, -1))
-        }, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(25)))
+        }, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)))
         addView(tabs, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(48)))
         addView(projectActions, LayoutParams(-1, -2))
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         projectActions.setPadding(context.dp(12), context.dp(5), context.dp(12), 0)
         projectActions.visibility = GONE
         handle.contentDescription = "Alt paneli aç veya kapat"
+        // The handle owns the drag. The scroll view keeps its own touch and fling stream.
         handle.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    spring?.cancel()
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain()
+                    trackVelocity(event)
                     startY = event.rawY
-                    startHeight = height
+                    startHeight = layoutParams.height
                     dragging = false
-                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (velocityTracker == null) return@setOnTouchListener false
+                    trackVelocity(event)
                     val delta = startY - event.rawY
                     if (!dragging && abs(delta) > ViewConfiguration.get(context).scaledTouchSlop) {
                         dragging = true
+                        view.parent.requestDisallowInterceptTouchEvent(true)
                         if (!expanded) renderBody()
                     }
-                    if (dragging) resize((startHeight + delta).toInt().coerceIn(compactHeight, maxHeight()))
-                    true
+                    if (dragging) resize((startHeight + delta).roundToInt().coerceIn(compactHeight, maxHeight()))
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (dragging) setExpanded(height > (compactHeight + maxHeight()) / 2)
-                    else view.performClick()
-                    true
+                    if (velocityTracker == null) return@setOnTouchListener false
+                    trackVelocity(event)
+                    val upwardVelocity = velocityTracker?.let {
+                        it.computeCurrentVelocity(1000)
+                        -it.yVelocity
+                    } ?: 0f
+                    if (dragging) {
+                        val span = maxHeight() - compactHeight
+                        val fraction = if (span > 0) (layoutParams.height - compactHeight).toFloat() / span
+                            else if (expanded) 1f else 0f
+                        setExpanded(DrawerMotion.targetExpanded(
+                            expanded, fraction, upwardVelocity / resources.displayMetrics.density,
+                        ), upwardVelocity)
+                    } else view.performClick()
+                    endDrag()
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    setExpanded(expanded)
-                    true
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (velocityTracker != null) setExpanded(expanded)
+                    endDrag()
+                    return@setOnTouchListener false
                 }
-                else -> false
             }
+            true
         }
         renderTabs()
     }
 
     fun containerHeightChanged(height: Int) {
         availableHeight = height
-        resize(if (expanded) maxHeight() else compactHeight)
+        if (velocityTracker != null) {
+            resize(layoutParams.height.coerceIn(compactHeight, maxHeight()))
+        } else {
+            spring?.cancel()
+            resize(if (expanded) maxHeight() else compactHeight)
+        }
     }
 
     fun update(active: Workspace?, workspaces: Collection<Workspace>) {
@@ -167,12 +198,59 @@ internal class ProjectDrawer(
         }
     }
 
-    private fun setExpanded(value: Boolean) {
+    private fun trackVelocity(event: MotionEvent) {
+        // Local coordinates shift as the drawer resizes. Measure in screen coordinates.
+        val screenEvent = MotionEvent.obtain(event)
+        screenEvent.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+        velocityTracker?.addMovement(screenEvent)
+        screenEvent.recycle()
+    }
+
+    private fun endDrag() {
+        velocityTracker?.recycle()
+        velocityTracker = null
+        dragging = false
+        handle.parent.requestDisallowInterceptTouchEvent(false)
+    }
+
+    override fun onDetachedFromWindow() {
+        spring?.cancel()
+        endDrag()
+        super.onDetachedFromWindow()
+    }
+
+    private fun setExpanded(value: Boolean, upwardVelocity: Float = 0f) {
         expanded = value
-        resize(if (expanded) maxHeight() else compactHeight)
         renderTabs()
         if (expanded) renderBody()
-        else projectActions.visibility = GONE
+        spring?.cancel()
+        val target = if (expanded) maxHeight() else compactHeight
+        val offset = (layoutParams.height - target).toFloat()
+        if (offset == 0f) {
+            if (!expanded) projectActions.visibility = GONE
+            return
+        }
+        val frequency = 16f
+        val velocity = (upwardVelocity + frequency * offset).coerceIn(
+            -frequency * abs(offset), frequency * abs(offset),
+        )
+        spring = ValueAnimator.ofFloat(0f, .5f).apply {
+            duration = 500L
+            interpolator = LinearInterpolator()
+            addUpdateListener { animation ->
+                val time = animation.animatedValue as Float
+                // Critically damped spring. Preserve the release motion without overshooting either stop.
+                val next = target + (offset + velocity * time) * exp(-frequency * time)
+                val done = animation.animatedFraction >= 1f
+                resize(if (done) target else next.roundToInt().coerceIn(compactHeight, maxHeight()))
+                if (done && !expanded) projectActions.visibility = GONE
+            }
+            start()
+        }
+    }
+
+    companion object {
+        const val COMPACT_DP = 96
     }
 
     private fun renderTabs() {

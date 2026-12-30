@@ -135,7 +135,7 @@ class RuntimeActivity : ComponentActivity() {
                     addView(label(getString(R.string.app_name), 22f).apply {
                         typeface = Typeface.DEFAULT_BOLD
                     })
-                    addView(label("NopenOS API 3.5 (API 1/2A uyumlu)", 12f, Palette.muted))
+                    addView(label("NopenOS API 4.0 (API 1/2A/3.5 uyumlu)", 12f, Palette.muted))
                 }, LinearLayout.LayoutParams(-1, -2))
             })
             addView(ScrollView(this@RuntimeActivity).apply {

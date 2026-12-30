@@ -36,24 +36,24 @@ class NativeHostRuntimeTest {
         assertTrue(NativeCalls.available)
         val events = Events()
         val source = """
-            oluştur |Hedef|: {
-                Fiil oluştur |Oku|: { 8 tut. }
+            Nesne oluştur |Hedef|: {
+                Fiil oluştur |oku|: { 8 tut. }
             }
-            oluştur |Kutu|: {
-                oluştur |Değer|: 3.
-                Fiil oluştur |Oku|: { bu'daki Değer'in değeri tut. }
-                fiil oluştur |Aktar|: Hedef { 21 tut. }
+            Nesne oluştur |Kutu|: {
+                Tam oluştur |Değer|: 3.
+                Fiil oluştur |oku|: { bu'daki Değer'in değeri tut. }
+                Fiil oluştur |aktar|: Hedef { 21 tut. }
             }
-            oluştur |Kare|: Tam Sayı n { (n * n) tut. }
-            Sonuc: 4 >> Kare.
-            Sonuc >> sayıyazdır.
-            >> Kutu'daki Oku tut.
-            Hedef >> Kutu'daki Aktar tut.
-            >> Hedef'teki Oku tut.
-            17 >> yazıyaçevir >> yazdır.
+            Fiil oluştur |kare|: Tam Sayı Değer { (Değer * Değer) tut. }
+            Sonuç: 4 >> kare.
+            Sonuç >> sayıyazdır.
+            >> Kutu'daki oku tut.
+            Hedef >> Kutu'daki aktar tut.
+            >> Hedef'teki oku tut.
+            17 >> yazıyaçevir >> yaz.
             [[10, 20], [30, 40]]_2,1_ tut.
             Kutu'daki Değer'in değeri tut.
-            "İstanbul" >> yazdır.
+            "İstanbul" >> yaz.
             >> satıroku tut.
             0 ise tekrarla.
         """.trimIndent()
@@ -88,13 +88,13 @@ class NativeHostRuntimeTest {
                     session.submitInput(it)
                 }
                 assertEquals("${lesson.title}: ${events.lines}", Phase.COMPLETED, events.done.poll(3, TimeUnit.SECONDS))
-                assertEquals(lesson.title, lesson.expected.lines(), events.lines.filter {
-                    it.kind == ConsoleLine.Kind.OUTPUT
-                }.map { it.text.trim() })
+                val buffer = ConsoleBuffer()
+                events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.forEach(buffer::append)
+                assertEquals(lesson.title, lesson.expected.lines(), buffer.snapshot().map { it.text.trim() })
             }
         }
-        val (app, libraries) = compileCanonical("4 >> İki Kat tut.", "",
-            "oluştur |İki Kat|: Tam Sayı n { (n * 2) tut. }")
+        val (app, libraries) = compileCanonical("4 >> ikile tut.", "",
+            "Fiil oluştur |ikile|: Tam Değer { (Değer * 2) tut. }")
         assertEquals(1, libraries.size)
         val events = Events()
         NativeNopenRuntime().start(NopenRuntimeBridge.Request("library", "main.ns", "",
@@ -110,13 +110,13 @@ class NativeHostRuntimeTest {
     }
 
     @Test fun callContractMatchesPinnedCliAndRunsInC11() {
-        val top = "oluştur |Topla|: Tam Sayı a, Tam Sayı b { (a + b) tut. }\n"
+        val top = "Fiil oluştur |topla|: Tam İlk, Tam İkinci { (İlk + İkinci) tut. }\n"
         for (operator in listOf("ile", ">>")) {
-            assertOutput(compareWithCli(top + "30, 12 $operator Topla tut.")!!, listOf("42"))
+            assertOutput(compareWithCli(top + "30, 12 $operator topla tut.")!!, listOf("42"))
         }
-        compareWithCli(top + "Topla(30, 12).", "E_PARSE")
-        compareWithCli("oluştur |Ekran|: { Genişlik: 800. }\nEkran.", "E_NOT_CALLABLE")
-        val greeting = "Fiil oluştur |Selamla|: { \"Merhaba!\" >> yazdır. }\nSelamla."
+        compareWithCli(top + "topla(30, 12).", "E_CALL_SYNTAX")
+        compareWithCli("Nesne oluştur |Ekran|: { Genişlik: 800. }\nEkran.", "E_NOT_CALLABLE")
+        val greeting = "Fiil oluştur |selamla|: { \"Merhaba!\" >> yaz. }\nselamla."
         assertOutput(compareWithCli(greeting)!!, listOf("Merhaba!"))
     }
 
@@ -170,7 +170,7 @@ class NativeHostRuntimeTest {
     }
 
     @Test fun canonicalConsolePolicyRequiresAnExplicitGrant() {
-        val (app, libraries) = compileCanonical("Konsol'a \"İzinli\" yazdır.", "", allowConsole = true)
+        val (app, libraries) = compileCanonical("Konsol'a \"İzinli\" yazdır.", "", allowConsole = true, strict = false)
         val request = NopenRuntimeBridge.Request("console", "main.ns", "", bytecode = app, libraries = libraries)
         val denied = Events()
         NativeNopenRuntime().start(request, denied).use {
@@ -184,8 +184,8 @@ class NativeHostRuntimeTest {
     }
 
     private fun compileCanonical(source: String, table: String, library: String? = null,
-        allowConsole: Boolean = false, sdk: Boolean = false): Pair<ByteArray, List<ByteArray>> =
-        withProject(source, table, library, allowConsole, sdk) { folder ->
+        allowConsole: Boolean = false, sdk: Boolean = false, strict: Boolean = true): Pair<ByteArray, List<ByteArray>> =
+        withProject(source, table, library, allowConsole, sdk, strict) { folder ->
         val (status, diagnostics) = compileInPlace(folder)
         check(status == 0) { diagnostics.ifEmpty { "Compiler status $status" } }
         val output = File(folder, "build").listFiles().orEmpty()
@@ -199,12 +199,12 @@ class NativeHostRuntimeTest {
     }
 
     private fun <T> withProject(source: String, table: String, library: String? = null,
-        allowConsole: Boolean = false, sdk: Boolean = false, test: (File) -> T): T {
+        allowConsole: Boolean = false, sdk: Boolean = false, strict: Boolean = true, test: (File) -> T): T {
         val folder = Files.createTempDirectory("nopen-canonical-host-").toFile()
         try {
             val policies = if (allowConsole) """["sys:konsol:7"]""" else "[]"
             File(folder, "nopen.project.json").writeText(
-                """{"name":"merhaba","entry":"main.ns","table":"nopen.nst","policies":$policies}""")
+                """{"name":"merhaba","strict":$strict,"entry":"main.ns","table":"nopen.nst","policies":$policies}""")
             File(folder, "main.ns").writeText(source)
             File(folder, "nopen.nst").writeText(table)
             if (library != null) {
@@ -217,7 +217,7 @@ class NativeHostRuntimeTest {
             if (sdk) {
                 val kit = File(checkNotNull(System.getProperty("nopen.host.sdk")))
                 val destination = File(folder, "nopen-sdk").apply { mkdir() }
-                kit.listFiles().orEmpty().filter { it.extension == "npm2" || it.name == "api35.editor.json" }
+                kit.listFiles().orEmpty().filter { it.extension == "npm2" || it.name == "api4.editor.json" }
                     .forEach { it.copyTo(File(destination, it.name)) }
             }
             return test(folder)
@@ -226,17 +226,21 @@ class NativeHostRuntimeTest {
         }
     }
 
-    @Test fun bootstrappedSdkCompilesTwoTemplatesAndAll224NativeDescriptors() {
+    @Test fun bootstrappedSdkCompilesTwoTemplatesAndAll273NativeDescriptors() {
         val kit = File(checkNotNull(System.getProperty("nopen.host.sdk")))
-        val providers = org.json.JSONObject(File(kit, "api35.editor.json").readText()).getJSONObject("providers")
-        assertEquals(16, providers.length())
-        assertEquals(224, providers.keys().asSequence().sumOf { providers.getJSONArray(it).length() })
+        val providers = org.json.JSONObject(File(kit, "api4.editor.json").readText()).getJSONObject("providers")
+        assertEquals(20, providers.length())
+        assertEquals(273, providers.keys().asSequence().sumOf { providers.getJSONArray(it).length() })
         assertEquals(34, providers.getJSONArray("os.ag").length())
+        assertEquals(15, providers.getJSONArray("os.dosya.sistem").length())
+        assertEquals(15, providers.getJSONArray("os.surec").length())
+        assertEquals(7, providers.getJSONArray("os.ucbirim").length())
+        assertEquals(12, providers.getJSONArray("os.us").length())
 
         val cCounts = NativeCalls.sdkCounts()
         assertEquals(2, cCounts.size)
-        assertEquals("C11 registered providers", 16, cCounts[0])
-        assertEquals("C11 registered verbs", 224, cCounts[1])
+        assertEquals("C11 registered providers", 20, cCounts[0])
+        assertEquals("C11 registered verbs", 273, cCounts[1])
         assertTrue(
             "Unexpected TLS backend: ${NativeCalls.tlsBackendName()}",
             NativeCalls.tlsBackendName().contains("SSLEngine", ignoreCase = true),
@@ -253,24 +257,24 @@ class NativeHostRuntimeTest {
             }
         }
 
-        // Verify API 3.5 HTTP/WebSocket template compiles cleanly and requests POLICY_REQUEST os:ag
-        val (api35App, _) = compileCanonical(api35Examples.first().source, "", sdk = true)
-        assertTrue(AppPolicyInspector.requestsNetwork(api35App))
+        // Verify API 4 HTTP/WebSocket template compiles cleanly in --katı mode and requests POLICY_REQUEST os:ag
+        val (api4App, _) = compileCanonical(api35Examples.first().source, "", sdk = true)
+        assertTrue(AppPolicyInspector.requestsNetwork(api4App))
     }
 
     @Test fun fileAndStoreShareOnlyThisProjectsPrivateSaveRoot() {
         val filesDir = Files.createTempDirectory("nopen-files-dir-").toFile()
         try {
             val runtime = NativeNopenRuntime(filesDir)
-            val prefix = "Alan: Kayıt Yetkisi >> Dosya'daki Kayıtları Aç."
+            val prefix = "Alan: Kayıt Yetkisi >> Dosya'daki kayıt aç."
             val good = prefix + "\n" + """
-                Alan, "örnek.txt", "içerik" >> Dosya'daki Kaydet.
-                Depo Alanı: Kayıt Yetkisi, "veri.nkv" >> Depo'daki Aç.
-                İçerik: "değer" ile Bayt'taki Metinden.
-                Depo Alanı, "anahtar", İçerik >> Depo'daki Koy.
-                Depo Alanı >> Depo'daki Toplu Kaydet.
-                Depo Alanı >> Depo'daki Kapat.
-                Alan, "örnek.txt" >> Dosya'daki Oku tut.
+                Alan, "örnek.txt", "içerik" >> Dosya'daki kaydet.
+                Depo Alanı: Kayıt Yetkisi, "veri.nkv" >> Depo'daki aç.
+                İçerik: "değer" ile Bayt'taki metinden.
+                Depo Alanı, "anahtar", İçerik >> Depo'daki koy.
+                Depo Alanı >> Depo'daki kaydet.
+                Depo Alanı >> Depo'daki kapat.
+                Alan, "örnek.txt" >> Dosya'daki oku tut.
             """.trimIndent()
             val (valid, _) = compileCanonical(good, "", sdk = true)
             val request = NopenRuntimeBridge.Request("../proje", "main.ns", "", bytecode = valid)
@@ -288,8 +292,8 @@ class NativeHostRuntimeTest {
             val assets = File(sandbox, "assets")
             File(assets, "örnek.txt").writeText("salt okunur")
             val (read, _) = compileCanonical("""
-                Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.
-                Varlık, "örnek.txt" >> Dosya'daki Varlık Oku tut.
+                Varlık: Varlık Yetkisi >> Dosya'daki varlık aç.
+                Varlık, "örnek.txt" >> Dosya'daki varlık oku tut.
             """.trimIndent(), "", sdk = true)
             val found = Events()
             runtime.start(request.copy(bytecode = read), found).use {
@@ -305,12 +309,12 @@ class NativeHostRuntimeTest {
             Files.createSymbolicLink(File(save, "bağ").toPath(), outside.toPath())
             Files.createSymbolicLink(File(assets, "bağ").toPath(), outside.toPath())
             val blocked = listOf(
-                prefix + "\nAlan, \"../outside\", \"yaz\" >> Dosya'daki Kaydet.",
-                prefix + "\nAlan, \"bağ\", \"yaz\" >> Dosya'daki Kaydet.",
-                "Kayıt Yetkisi, \"../outside\" >> Depo'daki Aç.",
-                "Kayıt Yetkisi, \"bağ\" >> Depo'daki Aç.",
-                "Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.\nVarlık, \"bağ\" >> Dosya'daki Varlık Oku tut.",
-                "Varlık: Varlık Yetkisi >> Dosya'daki Varlıkları Aç.\nVarlık, \"örnek.txt\", \"yaz\" >> Dosya'daki Kaydet.",
+                prefix + "\nAlan, \"../outside\", \"yaz\" >> Dosya'daki kaydet.",
+                prefix + "\nAlan, \"bağ\", \"yaz\" >> Dosya'daki kaydet.",
+                "Kayıt Yetkisi, \"../outside\" >> Depo'daki aç.",
+                "Kayıt Yetkisi, \"bağ\" >> Depo'daki aç.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki varlık aç.\nVarlık, \"bağ\" >> Dosya'daki varlık oku tut.",
+                "Varlık: Varlık Yetkisi >> Dosya'daki varlık aç.\nVarlık, \"örnek.txt\", \"yaz\" >> Dosya'daki kaydet.",
             )
             for (source in blocked) {
                 val (app, _) = compileCanonical(source, "", sdk = true)
@@ -329,15 +333,15 @@ class NativeHostRuntimeTest {
 
     @Test fun stopInterruptsNativeWaitAndPbkdf2() {
         val calls = listOf(
-            "120000 >> Zaman'daki Bekle.",
+            "120000 >> Saat'teki bekle.",
             """
-                Parola: "uzun parola" >> Bayt'taki Metinden.
-                Tuz: "bir tuz" >> Bayt'taki Metinden.
-                Parola, Tuz, 9000000, 32 >> Kripto'daki PBKDF2HMACSHA256.
+                Parola: "uzun parola" >> Bayt'taki metinden.
+                Tuz: "bir tuz" >> Bayt'taki metinden.
+                Parola, Tuz, 9000000, 32 >> Kripto'daki pbkdf2.
             """.trimIndent()
         )
         for (call in calls) {
-            val (app, _) = compileCanonical("\"başladı\" >> yazdır.\n$call\n9 tut.", "", sdk = true)
+            val (app, _) = compileCanonical("\"başladı\" >> yaz.\n$call\n9 tut.", "", sdk = true)
             val events = Events()
             NativeNopenRuntime().start(NopenRuntimeBridge.Request("stop", "main.ns", "", bytecode = app), events).use {
                 assertEquals("başladı", events.lines.poll(3, TimeUnit.SECONDS)?.text?.trim())
@@ -410,14 +414,14 @@ class NativeHostRuntimeTest {
         try {
             val port = server.port
             val source = """
-                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                İstek: Oturum, "GET", "http://127.0.0.1:$port/ping" >> HTTP'deki İstek Oluştur.
-                Yanıt: İstek >> HTTP'deki Gönder.
-                (Yanıt >> HTTP'deki Durum Kodu) tut.
-                (Yanıt >> HTTP'deki Gövde) tut.
-                Yanıt >> HTTP'deki Kapat.
-                İstek >> HTTP'deki Kapat.
-                Oturum >> Ağ'daki Kapat.
+                Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                İstek: Oturum, "GET", "http://127.0.0.1:$port/ping" >> HTTP'deki istek.
+                Yanıt: İstek >> HTTP'deki gönder.
+                (Yanıt >> HTTP'deki durum) tut.
+                (Yanıt >> HTTP'deki gövde) tut.
+                Yanıt >> HTTP'deki kapat.
+                İstek >> HTTP'deki kapat.
+                Oturum >> Ağ'daki kapat.
             """.trimIndent()
             val (app, _) = compileCanonical(source, "", sdk = true)
             assertTrue(AppPolicyInspector.requestsNetwork(app))
@@ -525,15 +529,15 @@ class NativeHostRuntimeTest {
 
         try {
             val source = """
-                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                Ws: Oturum, "ws://127.0.0.1:$port/chat", "", 5000 >> WebSocket'teki Bağlan.
-                Ws, "selam" >> WebSocket'teki Metin Gönder.
-                Olay: Ws, 5000 >> WebSocket'teki Bekle.
+                Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                Soket: Oturum, "ws://127.0.0.1:$port/chat", "", 5000 >> WebSocket'teki bağlan.
+                Soket, "selam" >> WebSocket'teki gönder.
+                Olay: Soket, 5000 >> WebSocket'teki bekle.
                 Olay tut.
-                Mesaj: Ws, 5000 >> WebSocket'teki Al.
+                Mesaj: Soket, 5000 >> WebSocket'teki al.
                 Mesaj tut.
-                Ws, 1000, "bitti" >> WebSocket'teki Kapat.
-                Oturum >> Ağ'daki Kapat.
+                Soket, 1000, "bitti" >> WebSocket'teki kapat.
+                Oturum >> Ağ'daki kapat.
             """.trimIndent()
             val (app, _) = compileCanonical(source, "", sdk = true)
             val events = Events()
@@ -631,14 +635,14 @@ class NativeHostRuntimeTest {
                 val wrongCaPem = otherCertFile.readBytes()
 
                 val okSource = """
-                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/secure" >> HTTP'deki İstek Oluştur.
-                    Yanıt: İstek >> HTTP'deki Gönder.
-                    (Yanıt >> HTTP'deki Durum Kodu) tut.
-                    (Yanıt >> HTTP'deki Gövde) tut.
-                    Yanıt >> HTTP'deki Kapat.
-                    İstek >> HTTP'deki Kapat.
-                    Oturum >> Ağ'daki Kapat.
+                    Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/secure" >> HTTP'deki istek.
+                    Yanıt: İstek >> HTTP'deki gönder.
+                    (Yanıt >> HTTP'deki durum) tut.
+                    (Yanıt >> HTTP'deki gövde) tut.
+                    Yanıt >> HTTP'deki kapat.
+                    İstek >> HTTP'deki kapat.
+                    Oturum >> Ağ'daki kapat.
                 """.trimIndent()
                 val (okApp, _) = compileCanonical(okSource, "", sdk = true)
 
@@ -674,10 +678,10 @@ class NativeHostRuntimeTest {
 
                 // 3. F2: HTTPS -> HTTP redirect downgrade -> REJECT even if both ports are allowlisted
                 val f2Source = """
-                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/downgrade" >> HTTP'deki İstek Oluştur.
-                    Yanıt: İstek >> HTTP'deki Gönder.
-                    (Yanıt >> HTTP'deki Gövde) tut.
+                    Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$httpsPort/downgrade" >> HTTP'deki istek.
+                    Yanıt: İstek >> HTTP'deki gönder.
+                    (Yanıt >> HTTP'deki gövde) tut.
                 """.trimIndent()
                 val (f2App, _) = compileCanonical(f2Source, "", sdk = true)
                 val f2Events = Events()
@@ -698,10 +702,10 @@ class NativeHostRuntimeTest {
 
                 // 4. F1: Unclean TCP EOF without TLS close_notify -> REJECT
                 val f1Source = """
-                    Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                    İstek: Oturum, "GET", "https://127.0.0.1:$f1Port/" >> HTTP'deki İstek Oluştur.
-                    Yanıt: İstek >> HTTP'deki Gönder.
-                    (Yanıt >> HTTP'deki Gövde) tut.
+                    Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                    İstek: Oturum, "GET", "https://127.0.0.1:$f1Port/" >> HTTP'deki istek.
+                    Yanıt: İstek >> HTTP'deki gönder.
+                    (Yanıt >> HTTP'deki gövde) tut.
                 """.trimIndent()
                 val (f1App, _) = compileCanonical(f1Source, "", sdk = true)
                 val f1Events = Events()
@@ -741,7 +745,7 @@ class NativeHostRuntimeTest {
             }
         }.apply { isDaemon = true; start() }
 
-        // 2. Idle WebSocket server (completes handshake, sends nothing so WebSocket.Bekle blocks)
+        // 2. Idle WebSocket server (completes handshake, sends nothing so WebSocket.bekle blocks)
         val idleWs = ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
         val wsPort = idleWs.localPort
         val wsThread = Thread {
@@ -773,11 +777,11 @@ class NativeHostRuntimeTest {
 
         try {
             val httpSource = """
-                "http-basladi" >> yazdır.
-                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                İstek: Oturum, "GET", "http://127.0.0.1:$httpPort/stall" >> HTTP'deki İstek Oluştur.
-                İstek, 30000 >> HTTP'deki Zaman Aşımı Ayarla.
-                Yanıt: İstek >> HTTP'deki Gönder.
+                "http-basladi" >> yaz.
+                Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                İstek: Oturum, "GET", "http://127.0.0.1:$httpPort/stall" >> HTTP'deki istek.
+                İstek, 30000 >> HTTP'deki süre.
+                Yanıt: İstek >> HTTP'deki gönder.
                 9 tut.
             """.trimIndent()
             val (httpApp, _) = compileCanonical(httpSource, "", sdk = true)
@@ -800,10 +804,10 @@ class NativeHostRuntimeTest {
             }
 
             val wsSource = """
-                Oturum: Ağ Yetkisi >> Ağ'daki Aç.
-                Ws: Oturum, "ws://127.0.0.1:$wsPort/idle", "", 5000 >> WebSocket'teki Bağlan.
-                "ws-basladi" >> yazdır.
-                Olay: Ws, 30000 >> WebSocket'teki Bekle.
+                Oturum: Ağ Yetkisi >> Ağ'daki aç.
+                Soket: Oturum, "ws://127.0.0.1:$wsPort/idle", "", 5000 >> WebSocket'teki bağlan.
+                "ws-basladi" >> yaz.
+                Olay: Soket, 30000 >> WebSocket'teki bekle.
                 9 tut.
             """.trimIndent()
             val (wsApp, _) = compileCanonical(wsSource, "", sdk = true)
@@ -842,31 +846,31 @@ class NativeHostRuntimeTest {
             val libs = File(folder, "libs").apply { mkdir() }
             File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
             val (status, diagnostics) = compileInPlace(folder)
-            assertEquals("Failed to compile Topluyo Bot template with topluyo-bot.nbl: $diagnostics", 0, status)
+            assertEquals("Failed to compile Topluyo Bot v2 template with topluyo-bot.nbl: $diagnostics", 0, status)
             File(folder, "build/merhaba.app").readBytes()
         }
         assertTrue(AppPolicyInspector.requestsNetwork(appBytes, listOf(nblBytes)))
         NativeNopenRuntime.verify(appBytes, listOf(nblBytes))
 
-        // Execute both `Topluyo'daki Token Adı.` and `Topluyo'yu Temel Al.` + `Token Adı.` directly in C11 Runtime!
+        // Execute v2 `kat "topluyo".` + `Topluyo'daki token adı` and `token adı` directly in C11 Runtime!
         val tokenProbe = """
-            Topluyo'yu Temel Al.
-            A: Topluyo'daki Token Adı.
-            B: Token Adı.
-            A tut.
-            B tut.
+            kat "topluyo".
+            İlk: >> Topluyo'daki token adı.
+            İkinci: >> token adı.
+            İlk tut.
+            İkinci tut.
         """.trimIndent()
         val probeApp = withProject(tokenProbe, "", sdk = true) { folder ->
             val libs = File(folder, "libs").apply { mkdir() }
             File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
             val (status, diagnostics) = compileInPlace(folder)
-            assertEquals("Failed to compile Temel Al probe: $diagnostics", 0, status)
+            assertEquals("Failed to compile kat probe: $diagnostics", 0, status)
             File(folder, "build/merhaba.app").readBytes()
         }
         val events = Events()
         NativeNopenRuntime().start(
             NopenRuntimeBridge.Request(
-                "topluyo-temel-al",
+                "topluyo-kat-v2",
                 "main.ns",
                 "",
                 bytecode = probeApp,
@@ -886,7 +890,7 @@ class NativeHostRuntimeTest {
         val source = """
             "Merhaba " >> bas.
             "Dünya" >> bas.
-            "!" >> yazdır.
+            "!" >> yaz.
             "İkinci satır" >> bas.
         """.trimIndent()
         val (app, _) = compileCanonical(source, "", sdk = false)

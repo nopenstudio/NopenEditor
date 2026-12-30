@@ -19,6 +19,7 @@ data class ProjectManifest(
     val outDir: String = "build",
     val policies: List<String> = emptyList(),
     val dependencies: Map<String, ProjectDependency> = emptyMap(),
+    val strict: Boolean = true,
 ) {
     init {
         require(name.isNotBlank()) { "Proje adı boş olamaz." }
@@ -38,6 +39,7 @@ data class ProjectManifest(
         .put("schemaVersion", 1)
         .put("name", name)
         .put("version", version)
+        .put("strict", strict)
         .put("entry", entry)
         .put("libsDir", libsDir)
         .put("assetsDir", assetsDir)
@@ -101,6 +103,7 @@ data class ProjectManifest(
                 outDir = json.optString("outDir", "build"),
                 policies = policies.distinct(),
                 dependencies = dependencies,
+                strict = json.optBoolean("strict", false),
             )
         }
     }

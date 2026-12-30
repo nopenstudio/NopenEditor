@@ -91,13 +91,13 @@ ASCII_TURKISH_CORRUPTIONS = {
     "bos_token", "protokol_hatasi", "el_sikisma_hatasi", "el_sıkısma_hatası",
     "hiz_siniri", "guvensiz_adres", "hazir",
     "yanki", "satir", "kullanim", "ornek", "ozel", "uygulama_hatasi",
-    "ıstek", "ıptal",
+    "ıstek", "ıptal", "buton",
 }
 
-# Kural D: Tüm gömülü operatörler küçük harfle başlar (Bas, Yazdır, İse, Tekrarla, Tut vb. yasak).
+# Kural D: Tüm gömülü operatörler küçük harfle başlar (Bas, Yaz, İse, Tekrarla, Tut, Kat vb. yasak).
 BUILTIN_LOWERCASE_OPS = {
-    "bas", "yazdır", "sayıyazdır", "satıroku", "yazıyaçevir",
-    "ise", "değil", "tekrarla", "tut", "ile",
+    "bas", "yaz", "yazdır", "sayıyazdır", "satıroku", "yazıyaçevir",
+    "ise", "değil", "tekrarla", "tut", "ile", "kat", "sil", "oluştur",
 }
 RE_AFTER_LOCATIVE = re.compile(rf"['’](?:ndaki|ndeki|daki|deki|taki|teki)(?:\s+[{TR_LETTER}]+)*\s*$")
 RE_SNAKE = re.compile(rf"(?<![{TR_LETTER}0-9_])([{TR_LETTER}][{TR_LETTER}0-9]*_[{TR_LETTER}0-9_]+)(?![{TR_LETTER}0-9_])")
@@ -266,9 +266,9 @@ def check_kotlin_nopen_surfaces(path: Path, root: Path) -> list[str]:
                 for word in seg.split():
                     if "_" in word or not check_token_rule_a(word) or is_ascii_corrupted(word):
                         errors.append(f"{label}:{lineno}: [Kural A/B/C] SdkCatalog takma adı geçersiz: {alias!r}")
-    elif path.name == "ProjectTemplates.kt":
-        # Triple-quoted NopenScript şablon gövdelerini çıkarıp doğrudan check_ns_content ile denetle
-        for idx, m in enumerate(re.finditer(r'"""\n(.*?)\n\s*"""', text, re.S), 1):
+    elif path.name in ("ProjectTemplates.kt", "Lessons.kt"):
+        # Triple-quoted NopenScript şablon ve ders gövdelerini çıkarıp doğrudan check_ns_content ile denetle
+        for idx, m in enumerate(re.finditer(r'"""\n?(.*?)\n?\s*"""', text, re.S), 1):
             block = m.group(1)
             errors.extend(check_ns_content(f"{label}#template{idx}", block))
     return errors
@@ -280,6 +280,7 @@ def run_self_test() -> int:
         ("Kural A (MetinGönder)", 'WS, "Selam" >> WebSocket\'teki MetinGönder.\n'),
         ("Kural B (BAGLANDI)", '"BAGLANDI" tut.\n'),
         ("Kural B (Komut Adi)", 'Komut Adi: "durum".\n'),
+        ("Kural B (Buton)", 'Buton oluştur Gönder: { "Tıkla" >> metin. }\n'),
         ("Kural C (zaman_asimi)", 'Tür = "zaman_asimi" ise { 1 tut. }\n'),
         ("Kural D (Bas)", '"Merhaba Dünya" >> Bas.\n'),
         ("Kural D (Tekrarla)", 'Devam = 1 ise Tekrarla.\n'),
@@ -289,12 +290,12 @@ def run_self_test() -> int:
         if not errs:
             print(f"SELF-TEST FAIL: {title} yakalanamadı!", file=sys.stderr)
             return 1
-    clean = '"Merhaba Dünya" >> bas.\nTopluyo\'yu temel al.\nBot: "TOKEN" >> Başlat.\nKomut: Bot >> Komut Bekle.\nBot, "Aktifim!" >> Yanıtla.\n'
+    clean = '"Merhaba Dünya" >> bas.\nkat "topluyo".\nBot oluştur Yankı Bot: { "ANAHTAR" >> anahtar. }\n'
     errs = check_ns_content("clean.ns", clean)
     if errs:
         print(f"SELF-TEST FAIL: Temiz kod reddedildi: {errs}", file=sys.stderr)
         return 1
-    print("SELF_TEST PASS (7 negative violations caught, clean NopenScript accepted)")
+    print("SELF_TEST PASS (8 negative violations caught, clean NopenScript v2 accepted)")
     return 0
 
 
@@ -333,6 +334,7 @@ def main() -> int:
     for kt in [
         root / "app/src/main/java/studio/nopen/editor/editor/SdkCatalog.kt",
         root / "app/src/main/java/studio/nopen/editor/project/ProjectTemplates.kt",
+        root / "app/src/main/java/studio/nopen/editor/compiler/Lessons.kt",
     ]:
         if kt.is_file():
             checked += 1

@@ -22,11 +22,24 @@ internal object CanonicalCompilerCalls {
     }
 
     external fun compile(directory: ByteArray): Int
+    external fun inspectLibrary(directory: ByteArray): Int
 }
 
 internal data class CanonicalOutput(val app: ByteArray, val libraries: Map<String, ByteArray>)
 
 internal class CanonicalCompiler(private val context: Context) {
+    fun inspectLibrary(bytes: ByteArray): JSONObject? {
+        if (!CanonicalCompilerCalls.available) return null
+        val stage = Files.createTempDirectory(context.cacheDir.toPath(), "nopen-library-").toFile()
+        try {
+            File(stage, "library.nbl").writeBytes(bytes)
+            if (CanonicalCompilerCalls.inspectLibrary(stage.path.toByteArray(Charsets.UTF_8)) != 0) return null
+            return JSONObject(File(stage, "catalog.json").readText())
+        } finally {
+            stage.deleteRecursively()
+        }
+    }
+
     fun compile(input: BuildInputs): CanonicalOutput {
         val stage = Files.createTempDirectory(context.cacheDir.toPath(), "nopen-compile-").toFile()
         try {
@@ -50,7 +63,7 @@ internal class CanonicalCompiler(private val context: Context) {
             context.assets.open("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
             val sdk = File(stage, "nopen-sdk").apply { mkdir() }
             for (name in context.assets.list("nopen-sdk").orEmpty()) {
-                if (name == "api35.editor.json" || name.matches(Regex("os\\.[a-z]+\\.npm2"))) {
+                if (name == "api4.editor.json" || name.matches(Regex("os\\.[a-z.]+\\.npm2"))) {
                     context.assets.open("nopen-sdk/$name").use { from ->
                         File(sdk, name).outputStream().use { from.copyTo(it) }
                     }

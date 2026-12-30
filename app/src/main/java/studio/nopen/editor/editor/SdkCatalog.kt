@@ -9,50 +9,51 @@ internal data class CompletionItem(
     val insertText: String,
     val detail: String,
     val source: String,
+    val owner: String? = null,
 )
 
 internal object SdkCatalog {
-    const val CURRENT_OS_API = "3.5"
+    const val CURRENT_OS_API = "4.0"
     private val tr = Locale.forLanguageTag("tr")
 
     data class VerbDescriptor(val provider: String, val alias: String, val symbol: String)
 
-    /** Built-in API 3.5 os.ag (34 verbs) + policy descriptors always available for completion/highlighting. */
+    /** Built-in NopenOS API 4 os.ag (34 short v2 verbs) fallback for completion/highlighting. */
     val networkVerbs: List<VerbDescriptor> = listOf(
-        VerbDescriptor("os.ag", "Ağ.Aç", "ağaç"),
-        VerbDescriptor("os.ag", "Ağ.Bağlan", "ağbağlan"),
-        VerbDescriptor("os.ag", "Ağ.TLS Bağlan", "ağtlsbağlan"),
-        VerbDescriptor("os.ag", "Ağ.Gönder", "ağgönder"),
-        VerbDescriptor("os.ag", "Ağ.Bayt Gönder", "ağbaytgönder"),
-        VerbDescriptor("os.ag", "Ağ.Al", "ağal"),
-        VerbDescriptor("os.ag", "Ağ.Bayt Al", "ağbaytal"),
-        VerbDescriptor("os.ag", "Ağ.Durum", "ağdurum"),
-        VerbDescriptor("os.ag", "Ağ.UDP Aç", "ağudpaç"),
-        VerbDescriptor("os.ag", "Ağ.UDP Gönder", "ağudpgönder"),
-        VerbDescriptor("os.ag", "Ağ.UDP Al", "ağudpal"),
-        VerbDescriptor("os.ag", "Ağ.Kapat", "ağkapat"),
-        VerbDescriptor("os.ag", "HTTP.İstek Oluştur", "httpistekoluştur"),
-        VerbDescriptor("os.ag", "HTTP.Başlık Ekle", "httpbaşlıkekle"),
-        VerbDescriptor("os.ag", "HTTP.Gövde Ayarla", "httpgövdeayarla"),
-        VerbDescriptor("os.ag", "HTTP.Bayt Gövde Ayarla", "httpbaytgövdeayarla"),
-        VerbDescriptor("os.ag", "HTTP.Zaman Aşımı Ayarla", "httpzamanaşımıayarla"),
-        VerbDescriptor("os.ag", "HTTP.Gönder", "httpgönder"),
-        VerbDescriptor("os.ag", "HTTP.Durum Kodu", "httpdurumkodu"),
-        VerbDescriptor("os.ag", "HTTP.Başlık Al", "httpbaşlıkal"),
-        VerbDescriptor("os.ag", "HTTP.Başlıklar", "httpbaşlıklar"),
-        VerbDescriptor("os.ag", "HTTP.Gövde", "httpgövde"),
-        VerbDescriptor("os.ag", "HTTP.Bayt Gövde", "httpbaytgövde"),
-        VerbDescriptor("os.ag", "HTTP.Sorgu Kodla", "httpsorgukodla"),
-        VerbDescriptor("os.ag", "HTTP.Kapat", "httpkapat"),
-        VerbDescriptor("os.ag", "WebSocket.Bağlan", "websocketbağlan"),
-        VerbDescriptor("os.ag", "WebSocket.Metin Gönder", "websocketmetingönder"),
-        VerbDescriptor("os.ag", "WebSocket.Bayt Gönder", "websocketbaytgönder"),
-        VerbDescriptor("os.ag", "WebSocket.Ping Gönder", "websocketpinggönder"),
-        VerbDescriptor("os.ag", "WebSocket.Bekle", "websocketbekle"),
-        VerbDescriptor("os.ag", "WebSocket.Al", "websocketal"),
-        VerbDescriptor("os.ag", "WebSocket.Bayt Al", "websocketbaytal"),
-        VerbDescriptor("os.ag", "WebSocket.Kapat Kodu", "websocketkapatkodu"),
-        VerbDescriptor("os.ag", "WebSocket.Kapat", "websocketkapat"),
+        VerbDescriptor("os.ag", "Ağ.al", "ağ al"),
+        VerbDescriptor("os.ag", "Ağ.aç", "ağ aç"),
+        VerbDescriptor("os.ag", "Ağ.bayt al", "ağ bayt al"),
+        VerbDescriptor("os.ag", "Ağ.bayt gönder", "ağ bayt gönder"),
+        VerbDescriptor("os.ag", "Ağ.bağlan", "ağ bağlan"),
+        VerbDescriptor("os.ag", "Ağ.durum", "ağ durum"),
+        VerbDescriptor("os.ag", "Ağ.gönder", "ağ gönder"),
+        VerbDescriptor("os.ag", "Ağ.kapat", "ağ kapat"),
+        VerbDescriptor("os.ag", "Ağ.tls bağlan", "ağ tls bağlan"),
+        VerbDescriptor("os.ag", "Ağ.udp al", "ağ udp al"),
+        VerbDescriptor("os.ag", "Ağ.udp aç", "ağ udp aç"),
+        VerbDescriptor("os.ag", "Ağ.udp gönder", "ağ udp gönder"),
+        VerbDescriptor("os.ag", "HTTP.bayt", "http bayt"),
+        VerbDescriptor("os.ag", "HTTP.bayt yaz", "http bayt yaz"),
+        VerbDescriptor("os.ag", "HTTP.başlık", "http başlık"),
+        VerbDescriptor("os.ag", "HTTP.başlık yaz", "http başlık yaz"),
+        VerbDescriptor("os.ag", "HTTP.başlıklar", "http başlıklar"),
+        VerbDescriptor("os.ag", "HTTP.durum", "http durum"),
+        VerbDescriptor("os.ag", "HTTP.gönder", "http gönder"),
+        VerbDescriptor("os.ag", "HTTP.gövde", "http gövde"),
+        VerbDescriptor("os.ag", "HTTP.gövde yaz", "http gövde yaz"),
+        VerbDescriptor("os.ag", "HTTP.istek", "http istek"),
+        VerbDescriptor("os.ag", "HTTP.kapat", "http kapat"),
+        VerbDescriptor("os.ag", "HTTP.sorgu kodla", "http sorgu kodla"),
+        VerbDescriptor("os.ag", "HTTP.süre", "http süre"),
+        VerbDescriptor("os.ag", "WebSocket.al", "websocket al"),
+        VerbDescriptor("os.ag", "WebSocket.bayt al", "websocket bayt al"),
+        VerbDescriptor("os.ag", "WebSocket.bayt gönder", "websocket bayt gönder"),
+        VerbDescriptor("os.ag", "WebSocket.bağlan", "websocket bağlan"),
+        VerbDescriptor("os.ag", "WebSocket.bekle", "websocket bekle"),
+        VerbDescriptor("os.ag", "WebSocket.gönder", "websocket gönder"),
+        VerbDescriptor("os.ag", "WebSocket.kapanış", "websocket kapanış"),
+        VerbDescriptor("os.ag", "WebSocket.kapat", "websocket kapat"),
+        VerbDescriptor("os.ag", "WebSocket.yokla", "websocket yokla"),
     )
 
     val policyLabels: List<CompletionItem> = listOf(
@@ -61,6 +62,24 @@ internal object SdkCatalog {
         CompletionItem("Varlık Yetkisi", "Varlık Yetkisi", "os:assets yetki tanıtıcısı", "NopenOS 1"),
         CompletionItem("Kayıt Yetkisi", "Kayıt Yetkisi", "os:save yetki tanıtıcısı", "NopenOS 1"),
         CompletionItem("Rastgele Yetkisi", "Rastgele Yetkisi", "os:kripto yetki tanıtıcısı", "NopenOS 2A"),
+        CompletionItem("Dizin Yetkisi", "Dizin Yetkisi", "os:dosya sistemi yetki tanıtıcısı", "NopenOS 4"),
+        CompletionItem("Süreç Yetkisi", "Süreç Yetkisi", "os:süreç yetki tanıtıcısı", "NopenOS 4"),
+        CompletionItem("Uçbirim Yetkisi", "Uçbirim Yetkisi", "os:uçbirim yetki tanıtıcısı", "NopenOS 4"),
+        CompletionItem("Üs Yetkisi", "Üs Yetkisi", "os:üs yetki tanıtıcısı", "NopenOS 4"),
+    )
+
+    /** Built-in arayüz.nbl UI templates (zero forbidden terms). */
+    val uiTemplateItems: List<CompletionItem> = listOf(
+        CompletionItem("arayüz (kat)", "kat \"arayüz\".", "arayüz.nbl bileşen şablonlarını kapsam içine katar", "arayüz.nbl"),
+        CompletionItem("Pencere (Şablon)", "Pencere oluştur ", "şablon · ana uygulama penceresi", "arayüz.nbl"),
+        CompletionItem("Kart (Şablon)", "Kart oluştur ", "şablon · çerçeveli içerik kartı", "arayüz.nbl"),
+        CompletionItem("Düğme (Şablon)", "Düğme oluştur ", "şablon · tıklanabilir arayüz düğmesi", "arayüz.nbl"),
+        CompletionItem("Sütun (Şablon)", "Sütun oluştur ", "şablon · dikey düzen kapsayıcısı", "arayüz.nbl"),
+        CompletionItem("Satır (Şablon)", "Satır oluştur ", "şablon · yatay düzen kapsayıcısı", "arayüz.nbl"),
+        CompletionItem("Başlık (Şablon)", "Başlık oluştur ", "şablon · bölüm başlığı", "arayüz.nbl"),
+        CompletionItem("Metin (Şablon)", "Metin oluştur ", "şablon · metin etiketi", "arayüz.nbl"),
+        CompletionItem("Girdi (Şablon)", "Girdi oluştur ", "şablon · metin giriş alanı", "arayüz.nbl"),
+        CompletionItem("Liste (Şablon)", "Liste oluştur ", "şablon · kaydırılabilir öğe listesi", "arayüz.nbl"),
     )
 
     fun parseCatalogJson(rawJson: String): List<VerbDescriptor> {
@@ -78,7 +97,7 @@ internal object SdkCatalog {
     }
 
     fun loadFromAssets(context: Context): List<VerbDescriptor> = runCatching {
-        context.assets.open("nopen-sdk/api35.editor.json").bufferedReader().use {
+        context.assets.open("nopen-sdk/api4.editor.json").bufferedReader().use {
             parseCatalogJson(it.readText())
         }
     }.getOrElse { networkVerbs }
@@ -90,11 +109,11 @@ internal object SdkCatalog {
                 label = verb.alias,
                 insertText = callForm,
                 detail = verb.provider,
-                source = "SDK 3.5",
+                source = "SDK 4.0",
             )
-        } + policyLabels
+        } + policyLabels + uiTemplateItems
 
-    /** Converts `HTTP.Gönder` -> `HTTP'deki Gönder`, `Ağ.Aç` -> `Ağ'daki Aç`, `WebSocket.Bağlan` -> `WebSocket'teki Bağlan`. */
+    /** Converts `HTTP.gönder` -> `HTTP'deki gönder`, `Ağ.aç` -> `Ağ'daki aç`, `WebSocket.bağlan` -> `WebSocket'teki bağlan`. */
     fun toTurkishCallForm(alias: String): String {
         val parts = alias.split('.')
         if (parts.size < 2) return alias
@@ -107,9 +126,9 @@ internal object SdkCatalog {
         return sb.toString()
     }
 
-    /** Converts `Topluyo` -> `Topluyo'yu Temel Al.`, `HTTP` -> `HTTP'yi Temel Al.`, `WebSocket` -> `WebSocket'i Temel Al.`. */
-    fun toTurkishTemelAl(moduleName: String): String =
-        "$moduleName${accusativeSuffix(moduleName)} Temel Al."
+    /** Returns NopenScript v2 canonical library import directive `kat "<module>".`. */
+    fun toTurkishKat(moduleName: String): String =
+        "kat \"${moduleName.trim().lowercase(tr)}\"."
 
     private fun locativeSuffix(word: String): String {
         val lower = word.lowercase(tr)
@@ -121,21 +140,6 @@ internal object SdkCatalog {
         val consonant = if (hard) "t" else "d"
         val vowel = if (front) "e" else "a"
         return "'${consonant}${vowel}ki"
-    }
-
-    private fun accusativeSuffix(word: String): String {
-        val lower = word.lowercase(tr)
-        val lastVowel = lower.lastOrNull { it in "aeıioöuü" } ?: return "'yi"
-        val lastChar = lower.lastOrNull() ?: return "'ı"
-        val buffer = if (lastChar in "aeıioöuü") "y" else ""
-        val vowel = when (lastVowel) {
-            'a', 'ı' -> "ı"
-            'e', 'i' -> "i"
-            'o', 'u' -> "u"
-            'ö', 'ü' -> "ü"
-            else -> "i"
-        }
-        return "'$buffer$vowel"
     }
 }
 
@@ -155,7 +159,33 @@ internal object CodeCompletion {
                 break
             }
         }
+        // After a call operator, replace the complete multiword prefix.
+        val lineStart = text.lastIndexOf('\n', safeCursor - 1) + 1
+        val line = text.subSequence(lineStart, safeCursor)
+        val tokens = NopenSyntax.tokenize(line)
+        val call = tokens.lastOrNull { token ->
+            token.kind == NopenSyntax.Kind.OPERATOR && line.subSequence(token.start, token.end).toString() in setOf(">>", "ile")
+        }
+        if (call != null) {
+            val phrase = line.subSequence(call.end, line.length)
+            if (phrase.all { it.isLetterOrDigit() || it.isWhitespace() || it in "._'’" }) {
+                start = lineStart + call.end + (phrase.length - phrase.trimStart().length)
+            }
+        }
         return PrefixMatch(start, text.subSequence(start, safeCursor).toString())
+    }
+
+    data class IndexedItem(
+        val item: CompletionItem,
+        val label: String,
+        val insertion: String,
+        val tail: String,
+        val owner: String?,
+    )
+
+    fun index(items: List<CompletionItem>): List<IndexedItem> = items.distinctBy { it.label to it.owner }.map {
+        IndexedItem(it, normalizeQuery(it.label), normalizeQuery(it.insertText),
+            normalizeQuery(it.label.substringAfterLast('.')), it.owner?.let(::normalizeQuery))
     }
 
     fun suggest(
@@ -164,31 +194,52 @@ internal object CodeCompletion {
         sdkItems: List<CompletionItem>,
         packageExports: List<CompletionItem> = emptyList(),
         limit: Int = 12,
+        context: List<String> = emptyList(),
+        symbols: List<CompletionItem> = emptyList(),
+    ): List<CompletionItem> = suggestIndexed(text, cursor, index(packageExports + sdkItems), limit, context, symbols)
+
+    fun suggestIndexed(
+        text: CharSequence,
+        cursor: Int,
+        indexed: List<IndexedItem>,
+        limit: Int,
+        context: List<String>,
+        symbols: List<CompletionItem>,
     ): List<CompletionItem> {
         val prefix = extractPrefix(text, cursor)
         val query = prefix.query.trim()
-        if (query.isEmpty()) return emptyList()
         val normalized = normalizeQuery(query)
-        val all = (packageExports + sdkItems).distinctBy { it.label }
-        val scored = all.mapNotNull { item ->
-            val labelNorm = normalizeQuery(item.label)
-            val insertNorm = normalizeQuery(item.insertText)
-            val tailNorm = normalizeQuery(item.label.substringAfterLast('.'))
-            val isTemelAl = item.insertText.endsWith("Temel Al.")
+        val scoped = context.map(::normalizeQuery)
+        val explicitOwner = normalized.substringBeforeLast('.', "")
+        if (query.isEmpty() && scoped.isEmpty()) return emptyList()
+        val all = index(symbols) + indexed
+        val localSymbols = symbols.toSet()
+        val scored = all.mapNotNull { entry ->
+            val item = entry.item
+            val owner = entry.owner
+            val contextRank = if (owner == null) scoped.size else scoped.indexOf(owner)
+            if (owner != null && contextRank == -1 && !(explicitOwner.isNotEmpty() && owner.startsWith(explicitOwner))) {
+                return@mapNotNull null
+            }
+            if (query.isEmpty() && owner == null && item !in localSymbols) return@mapNotNull null
+            val labelNorm = entry.label
+            val insertNorm = entry.insertion
+            val tailNorm = entry.tail
             val rank = when {
-                isTemelAl && "." !in normalized && labelNorm.startsWith(normalized) -> -1
+                item.insertText.startsWith("kat \"") && "." !in normalized && labelNorm.startsWith(normalized) -> -2
+                item.label.endsWith("(Şablon)") && "." !in normalized && labelNorm.startsWith(normalized) -> -1
                 labelNorm.startsWith(normalized) -> 0
                 insertNorm.startsWith(normalized) -> 1
                 tailNorm.startsWith(normalized) -> 2
                 labelNorm.contains(normalized) || insertNorm.contains(normalized) -> 3
                 else -> return@mapNotNull null
             }
-            rank to item
+            Triple(if (contextRank == -1) 0 else contextRank, rank, item)
         }
-        return scored
-            .sortedWith(compareBy<Pair<Int, CompletionItem>>({ it.first }, { it.second.label.length }, { it.second.label }))
+        return scored.sortedWith(compareBy({ it.first }, { it.second }, { it.third.label.length }, { it.third.label }))
+            .distinctBy { it.third.insertText }
             .take(limit)
-            .map { it.second }
+            .map { it.third }
     }
 
     private fun normalizeQuery(value: String): String = value

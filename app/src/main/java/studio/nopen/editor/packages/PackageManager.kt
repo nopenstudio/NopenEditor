@@ -28,6 +28,7 @@ internal data class InstalledPackageResult(
     val sha256: String,
     val libRelativePath: String,
     val exportsCount: Int,
+    val templatesCount: Int = 0,
 )
 
 internal class PackageManager(
@@ -102,8 +103,8 @@ internal class PackageManager(
             PackageValidation.requireSafeUrl(manifestUri.toString(), allowInsecureHttpForTest)
             val rawManifest = downloadBounded(manifestUri, MAX_JSON_BYTES).toString(Charsets.UTF_8)
             val parsed = PackageValidation.parsePackageManifest(rawManifest)
-            if (parsed.id != id || parsed.sha256 != expectedSha) {
-                throw PackageSecurityException("Paket manifesti ($id) katalog SHA-256/kimlik bilgisiyle uyuşmuyor.")
+            if (parsed.id != id || parsed.version != pkg.version || parsed.sha256 != expectedSha) {
+                throw PackageSecurityException("Paket manifesti ($id) katalog kimliği, sürümü veya SHA-256 özetiyle uyuşmuyor.")
             }
             cacheManifest(id, pkg.version, rawManifest)
             parsed
@@ -163,6 +164,7 @@ internal class PackageManager(
             sha256 = expectedSha,
             libRelativePath = relLibPath,
             exportsCount = manifest?.exports?.size ?: 0,
+            templatesCount = manifest?.templates?.size ?: 0,
         )
     }
 
@@ -220,29 +222,34 @@ internal class PackageManager(
         PackageValidation.parsePackageManifest(file.readText(Charsets.UTF_8))
     }.getOrNull()
 
-    fun cachedCompletionItems(workspace: Workspace): List<CompletionItem> {
-        val deps = installedDependencies(workspace)
-        return buildList {
+    fun cachedCompletionItems(workspace: Workspace): List<CompletionItem> =
+        cachedCompletionItems(installedDependencies(workspace))
+
+    fun cachedCompletionItems(deps: Map<String, studio.nopen.editor.project.ProjectDependency>): List<CompletionItem> =
+        buildList {
             for ((id, dep) in deps) {
                 val manifest = cachedManifest(id, dep.version) ?: continue
-                val ns = manifest.namespace.ifBlank { manifest.module }
-                if (ns.isNotBlank()) {
-                    val directive = studio.nopen.editor.editor.SdkCatalog.toTurkishTemelAl(ns)
+                val moduleName = manifest.module.ifBlank { id }
+                val ns = manifest.namespace.ifBlank { moduleName }
+                if (moduleName.isNotBlank()) {
+                    val directive = SdkCatalog.toTurkishKat(moduleName)
                     add(
                         CompletionItem(
-                            label = "$ns (Temel Al)",
+                            label = "$ns (kat)",
                             insertText = directive,
-                            detail = "$ns kütüphanesini kapsam içine temel alır",
+                            detail = "$moduleName kütüphanesini kapsam içine katar",
                             source = id,
                         )
                     )
+                }
+                manifest.templates.forEach { tpl ->
+                    addAll(tpl.toCompletionItems(id))
                 }
                 manifest.exports.forEach { export ->
                     addAll(export.toCompletionItems(id, ns))
                 }
             }
         }
-    }
 
     fun cachedExportNames(workspace: Workspace): Set<String> {
         val deps = installedDependencies(workspace)
@@ -251,6 +258,11 @@ internal class PackageManager(
                 val manifest = cachedManifest(id, dep.version) ?: continue
                 if (manifest.namespace.isNotBlank()) add(manifest.namespace)
                 if (manifest.module.isNotBlank()) add(manifest.module)
+                manifest.templates.forEach { tpl ->
+                    add(tpl.name)
+                    tpl.verbs.forEach { add(it.name) }
+                    tpl.hooks.forEach { add(it) }
+                }
                 manifest.exports.forEach { add(it.name) }
             }
         }
@@ -297,7 +309,7 @@ internal class PackageManager(
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "NopenEditor/0.3.0 (NopenOS API 3.5)")
+                setRequestProperty("User-Agent", "NopenEditor/0.5.0-alpha (NopenOS API 4.0)")
             }
             try {
                 val code = connection.responseCode
@@ -339,7 +351,7 @@ internal class PackageManager(
     }
 
     companion object {
-        const val DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index.json"
+        const val DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index-v2.json"
         private const val MAX_JSON_BYTES = 1024 * 1024
         private const val MAX_REDIRECTS = 5
         private const val TIMEOUT_MS = 15_000

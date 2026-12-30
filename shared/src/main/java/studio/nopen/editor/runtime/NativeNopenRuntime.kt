@@ -46,7 +46,7 @@ interface NativeCallbacks {
 }
 
 class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridge {
-    override val backendName = "NopenOS API 3.5 (API 1/2A uyumlu)"
+    override val backendName = "NopenOS API 4.0 (API 1/2A/3.5 uyumlu)"
 
     override fun start(request: NopenRuntimeBridge.Request, listener: NopenRuntimeBridge.Listener): NopenRuntimeBridge.Session =
         Execution(request, listener, filesDir).also { worker.execute(it::run) }

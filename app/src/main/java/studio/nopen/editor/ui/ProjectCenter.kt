@@ -90,7 +90,7 @@ internal class ProjectCenter(
                     addView(context.action(example.title, outline = Palette.border) { onBclExample(example) },
                         LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = context.dp(10) })
                 }
-                addView(context.action("NopenOS API 3.5 standart kitaplığı", color = Palette.muted, onClick = onSdk))
+                addView(context.action("NopenOS API 4.0 standart kitaplığı", color = Palette.muted, onClick = onSdk))
                 addView(context.action("Nopen Runtime’ı aç", color = Palette.muted, onClick = onRuntime))
                 addView(context.label("Son Projeler", 22f).apply {
                     typeface = Typeface.DEFAULT_BOLD

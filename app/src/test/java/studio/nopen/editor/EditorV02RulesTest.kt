@@ -23,7 +23,8 @@ class EditorV02RulesTest {
         assertEquals("tut", keywordInsertion("eski.", 0, 4, "tut"))
         assertEquals("tekrarla ", keywordInsertion("", 0, 0, "tekrarla"))
         assertEquals(" >> ", keywordInsertion("30, 12", 6, 6, ">>"))
-        assertEquals(" ile ", keywordInsertion("30, 12Topla", 6, 6, "ile"))
+        assertEquals(" ile ", keywordInsertion("30, 12topla", 6, 6, "ile"))
+        assertEquals("kat ", keywordInsertion("", 0, 0, "kat"))
         assertEquals("Fiil ", keywordInsertion("", 0, 0, "Fiil"))
     }
 }

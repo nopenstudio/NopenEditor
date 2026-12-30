@@ -2,23 +2,34 @@
 
 Android için resmi **Nopen Editor** (`studio.nopen.editor`) ve **Nopen Runtime** (`studio.nopen.runner`) uygulama paketi.
 
-> **Kodlama Tertibi ve Yapay Zekâ Kılavuzu:** Bu depodaki tüm şablonlar, SDK katalogları ve katkılar [AGENTS.md](AGENTS.md) içindeki **NopenScript Dil ve İsimlendirme Anayasası**'na (küçük harfli gömülü operatörler `bas`/`yazdır`/`ise`/`tekrarla`, boşluklu doğal Türkçe fiil adları, eksiksiz Türkçe karakter, alt çizgisiz yüzey) uymak zorundadır. CI üzerinde `python3 scripts/ns-style-check.py` çalışır.
+> **Kodlama Tertibi ve Yapay Zekâ Kılavuzu:** Bu depodaki tüm şablonlar, SDK katalogları ve katkılar [AGENTS.md](AGENTS.md) içindeki **NopenScript v2 Dil Anayasası**'na (küçük harfli gömülü operatörler `oluştur`/`ise`/`değil`/`tekrarla`/`tut`/`sil`/`ile`/`kat`, Büyük harfli Şablon/Nesne adları, küçük harfli boşluklu Türkçe fiiller, eksiksiz Türkçe karakter, alt çizgisiz yüzey, `--katı` modu) uymak zorundadır. CI üzerinde `python3 scripts/ns-style-check.py` çalışır.
 
-## Öne Çıkan Özellikler (`v0.4.3`)
+## Öne Çıkan Özellikler (`v0.5.0-alpha`)
 
-- **6 Rollü Deterministik Semantik Renklendirme & Editör Cilası:**
-  - Tek geçişli, deterministik token tarayıcı ([`NopenSyntax.kt`](app/src/main/java/studio/nopen/editor/editor/NopenSyntax.kt)) ile koyu karbon zemin üzerinde 6 semantik rol: anahtar kelimeler (`#F87171`), metinler (`#86EFAC`), fiil / çağrı hedefleri (`#7DD3FC`), sayılar ve sabitler (`#C4B5FD`), operatörler ve kesme ekleri (`#CBD5E1`), değişkenler (`#E6E8EC`) ve italik yorumlar (`#71717A`).
-  - Aktif mantıksal satır vurgusu, metin/yorum dışı eşleşen `{ }` blok parantezi işaretlemesi ve sabit sol satır numarası şeridiyle 1:1 hizalı temiz satır kaydırma ([`CodeEditor.kt`](app/src/main/java/studio/nopen/editor/editor/CodeEditor.kt)).
-- **`bas` Satır Atlamasız Anında Konsol Çıktısı:**
-  - `"Merhaba " >> bas.` ve `"Dünya" >> bas.` aynı satırda anında `Merhaba Dünya` yazar (`on_stdout_raw` JNI köprüsü + [`ConsoleBuffer.kt`](shared/src/main/java/studio/nopen/editor/runtime/ConsoleBuffer.kt)).
-- **NopenOS API 3.5 (API 1 / 2A uyumlu):**
-  - 16 sağlayıcı, 224 boşluklu doğal Türkçe fiil (`os.ag` ağ katmanı dâhil), yerleşik C11 `libnopen_runtime.so` (`arm64-v8a` + `x86_64`, **16 KiB ELF + ZIP hizalamalı**).
+- **NopenScript v2 (`--katı`) Sözdizimi & Hızlı Tuş Çubuğu:**
+  - Tek geçişli, deterministik token tarayıcı ([`NopenSyntax.kt`](app/src/main/java/studio/nopen/editor/editor/NopenSyntax.kt)) ile v2 operatörleri (`kat`, `oluştur`, `Fiil oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `>>`), Büyük harfli Şablon/Nesne adları ve küçük harfli fiiller ayrı semantik rollerle vurgulanır.
+  - Hızlı tuş çubuğunda `kat`, `oluştur`, `Fiil`, `>>`, `ile`, `ise`, `değil`, `tut`, `sil`, `tekrarla` doğrudan erişilebilir.
+- **`bas` ve `yaz` Konsol Çıktısı:**
+  - `"Merhaba " >> bas.` satır sonu eklemeden anında yazar; `"v2!" >> yaz.` satır atlayarak yazar (`on_stdout_raw` JNI köprüsü + [`ConsoleBuffer.kt`](shared/src/main/java/studio/nopen/editor/runtime/ConsoleBuffer.kt)).
+- **NopenOS API 4.0 (API 1 / 2A / 3.5 uyumlu):**
+  - 20 sağlayıcı, 273 kısa v2 Türkçe fiil (`os.ag`, `os.dosya.sistem`, `os.surec`, `os.ucbirim`, `os.us` dâhil), yerleşik C11 `libnopen_runtime.so` (`arm64-v8a` + `x86_64`, **16 KiB ELF + ZIP hizalamalı**).
 - **Android TLS Arka Ucu & Açık Ağ İzni (`os:ag` Varsayılan Ret):**
   - `SSLEngine` / `X509TrustManager` JNI köprüsü ([`tls_android_jni.c`](shared/src/main/cpp/tls_android_jni.c), [`AndroidTlsBridge.kt`](shared/src/main/java/studio/nopen/editor/runtime/AndroidTlsBridge.kt)): TLS 1.2/1.3, zorunlu SNI, X.509/alan adı doğrulaması, `F1`/`F2`/`F3`/`F8` korumaları ve `■ Durdur` ile `cancel_flag` anında iptal.
   - Arka planda kesintisiz yürütme için ön plan hizmeti (Foreground Service) desteği.
-- **`Kütüphaneler` (`.nbl` Paket Yöneticisi) ve Topluyo Bot v0.3.0:**
-  - Varsayılan katalog [`nopenstudio/ns-packages`](https://github.com/nopenstudio/ns-packages) (`index.json`), çevrimdışı önbellek, `minOsApi` uyumluluk denetimi, yalnızca HTTPS, disk yazımı öncesi SHA-256 doğrulama, `libs/<id>.nbl` + `nopen.project.json` bağımlılık/politika kaydı ve `manifest.json` `exports` kod tamamlaması (`Topluyo'yu Temel Al.` öncelikli).
-  - Proje Merkezi'nde hazır 10 satırlık **Topluyo Bot Şablonu (`v0.3.0`)**.
+- **`Kütüphaneler` (`.nbl` Paket Yöneticisi) & Şablon/Fiil Tamamlaması:**
+  - Varsayılan katalog [`index-v2.json`](https://github.com/nopenstudio/ns-packages/blob/main/index-v2.json). Editor HTTPS üzerinden indirir, `minOsApi` uyumluluğunu ve SHA-256 özetini doğrular, sonra `libs/<id>.nbl` ile `nopen.project.json` kayıtlarını yazar.
+  - `.nbl` manifestlerinden gelen hem fiil hem **şablon** (`Bot`, `Komut`, `Zamanlayıcı`, `Duyuru`, `Pencere`, `Kart`, `Düğme` vb.) kod tamamlamaları ve `kat "topluyo".` yönlendirmesi.
+  - Proje Merkezi'nde hazır 14 satırlık **Topluyo Bot v2 Şablonu**, `arayüz.nbl` Pencere şablonu ve NopenScript v2 `--katı` eğitimi.
+
+Topluyo projesinde önce **Kütüphaneler** sekmesinden `topluyo-bot` 2.0.0 paketini ekleyin. Şablon dosyası modülü `kat "topluyo".` ile açar. Çalıştırırken `topluyo.com:443` için `os:ag` iznini seçin. [Topluyo SDK kılavuzu](https://github.com/nopenstudio/topluyo-ns)
+
+Kurulabilir Android sürümleri [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasında yer alır. Mevcut kurulumun üzerine güncellemede uygulama kimliği ve APK imza sertifikası eşleşmelidir.
+
+## Editör davranışı
+
+Alt panelin tutamacı 48 dp yüksekliğindedir. Hızlı sürüklemede yaklaşık %17, yavaş sürüklemede %28 hareketten sonra panel yayla hedefe oturur. Panel içindeki kaydırma bağımsızdır.
+
+Tamamlanmamış ifadede alt bilgi satırı noktayı bekler. Nokta eklenince tek tarama çalışır. Noktalı ifadeyi tekrar düzenlerken tarama son değişiklikten 10 saniye sonra çalışır. **Çalıştır** ve **Derle** hemen derlemeyi başlatır. Öneriler açık blok, proje sembolleri ve kurulu kitaplıkların indeksinden gelir.
 
 ## Derleme ve Doğrulama
 
@@ -33,7 +44,7 @@ python3 scripts/ns-style-check.py
 bash scripts/verify-debug-apks.sh
 ```
 
-Üretilen APK dosyaları git geçmişine eklenmez (`APK_HISTORY=0`); yayınlar GitHub Actions üzerinden [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasına `SHA256SUMS.txt` ile birlikte yüklenir.
+Üretilen APK dosyaları git geçmişine eklenmez (`APK_HISTORY=0`); yayınlar GitHub Actions üzerinden [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasına `SHA256SUMS.txt` ile birlikte yüklenir. CI, iki debug APK'nın imza sertifikasını karşılaştırır. Birden çok sürüm arasında aynı sertifikayı kullanmak için GitHub Actions'a `NOPEN_ANDROID_DEBUG_KEYSTORE_B64` sırrı olarak aynı debug anahtar deposu verilir.
 
 ## Lisans
 
