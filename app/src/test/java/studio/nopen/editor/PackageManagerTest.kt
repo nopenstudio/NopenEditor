@@ -88,7 +88,7 @@ class PackageManagerTest {
             PackageValidation.requireSafeUrl("http://127.0.0.1:8080/index.json", allowInsecureHttpForTest = false)
         }
         assertEquals(
-            "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index.json",
+            "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index-v2.json",
             PackageValidation.requireSafeUrl(PackageManager.DEFAULT_CATALOG_URL).toString(),
         )
 

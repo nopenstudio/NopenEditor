@@ -50,7 +50,7 @@ jobs:
           python3 scripts/ns-style-check.py
       - name: Verify APK_HISTORY=0
         run: |
-          test -z "$(git log --full-history --format=%H HEAD -- ':(glob)**/*.apk')"
+          test -z "$(git log --all --full-history --format=%H -- ':(glob)**/*.apk')"
           printf 'APK_HISTORY=0\n'
       - name: Set up the shared debug signing identity
         env:
