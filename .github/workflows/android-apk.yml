@@ -85,10 +85,11 @@ jobs:
           EDITOR_SHA="$(awk 'NR==1{print $1}' "$STAGE/SHA256SUMS.txt")"
           RUNTIME_SHA="$(awk 'NR==2{print $1}' "$STAGE/SHA256SUMS.txt")"
           cat > "$STAGE/release-notes.md" <<EOF
-          Nopen Editor & Nopen Runtime \`${RELEASE_TAG}\` (NopenOS API 3.5 — API 1/2A uyumlu).
+          Nopen Editor & Nopen Runtime \`${RELEASE_TAG}\` (NopenScript v2 + NopenOS API 4.0 — API 1/2A/3.5 uyumlu).
 
-          - 16 sağlayıcı / 224 fiil (\`os.ag\` dâhil), Android \`SSLEngine\`/\`X509TrustManager\` JNI TLS 1.2/1.3 arka ucu
-          - \`Kütüphaneler\` (\`.nbl\` paket yöneticisi) ve yeni Editor/Runtime uygulama ikonları
+          - 20 sağlayıcı / 273 kısa v2 fiili (\`os.ag\`, \`os.dosya.sistem\`, \`os.surec\`, \`os.ucbirim\`, \`os.us\` dâhil), Android \`SSLEngine\`/\`X509TrustManager\` JNI TLS 1.2/1.3 arka ucu
+          - NopenScript v2 (\`--katı\`) sözdizimi renklendirme, \`kat\` / \`oluştur\` / \`>>\` hızlı tuşları, şablon + fiil kod tamamlama (\`Bot\`, \`Komut\`, \`Zamanlayıcı\`, \`Duyuru\`, \`Pencere\`, \`Kart\`, \`Düğme\`)
+          - \`Kütüphaneler\` (\`.nbl\` paket yöneticisi — \`topluyo-bot\` 2.0.0 SHA-256 doğrulamalı) ve v2 şablonları
           - \`arm64-v8a\` + \`x86_64\`, 16 KiB ELF + ZIP hizalamalı
 
           ### SHA-256
@@ -106,7 +107,7 @@ jobs:
               "$STAGE/SHA256SUMS.txt" \
               --clobber
             gh release edit "$RELEASE_TAG" \
-              --title "Nopen Editor & Runtime ${RELEASE_TAG} (API 3.5)" \
+              --title "Nopen Editor & Runtime ${RELEASE_TAG} (NopenScript v2 · API 4.0)" \
               --notes-file "$STAGE/release-notes.md" \
               --draft=false
           else
@@ -115,7 +116,7 @@ jobs:
               "$STAGE/NopenRuntime-${BASE_VER}-debug.apk" \
               "$STAGE/SHA256SUMS.txt" \
               --target "$GITHUB_SHA" \
-              --title "Nopen Editor & Runtime ${RELEASE_TAG} (API 3.5)" \
+              --title "Nopen Editor & Runtime ${RELEASE_TAG} (NopenScript v2 · API 4.0)" \
               --notes-file "$STAGE/release-notes.md" \
               "${PRERELEASE_FLAG[@]}"
           fi

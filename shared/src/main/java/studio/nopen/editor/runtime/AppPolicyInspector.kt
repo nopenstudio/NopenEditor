@@ -17,7 +17,7 @@ object AppPolicyInspector {
         if (bytes.size < 48 + 13 * 32) return emptyList()
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val magic = buffer.getInt(0)
-        if ((magic != 0x5050414e && magic != 0x4c424e4e) || buffer.getShort(4).toInt() != 1 || buffer.getShort(6).toInt() != 1) {
+        if ((magic != 0x5050414e && magic != 0x4c424e4e) || buffer.getShort(4).toInt() != 1 || buffer.getShort(6).toInt() !in 1..2) {
             return emptyList()
         }
         fun section(id: Int): Pair<Int, Int>? {

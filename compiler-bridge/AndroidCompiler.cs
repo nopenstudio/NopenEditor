@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nopen.Compiler.Emission;
+using Nopen.Compiler.Syntax;
 
 namespace Nopen.Compiler;
 
@@ -18,7 +19,7 @@ internal static partial class ProjectCli
     private static SdkBindings ReadAndroidSdk(string projectDir)
     {
         var sdk = Path.Combine(projectDir, "nopen-sdk");
-        var catalog = Path.Combine(sdk, "api35.editor.json");
+        var catalog = Path.Combine(sdk, "api4.editor.json");
         if (!File.Exists(catalog))
             return new([], [], []);
         using var document = JsonDocument.Parse(File.ReadAllBytes(catalog));
@@ -27,7 +28,10 @@ internal static partial class ProjectCli
         foreach (var provider in document.RootElement.GetProperty("providers").EnumerateObject())
         {
             if (!provider.Name.StartsWith("os.", StringComparison.Ordinal) ||
-                provider.Name.Length == 3 || provider.Name.Skip(3).Any(c => c is < 'a' or > 'z'))
+                provider.Name.Length == 3 ||
+                provider.Name.EndsWith('.') ||
+                provider.Name.Contains("..", StringComparison.Ordinal) ||
+                provider.Name.Skip(3).Any(c => c is not ((>= 'a' and <= 'z') or '.')))
                 throw new FormatException("Invalid SDK provider: " + provider.Name);
             var manifest = Path.Combine(sdk, provider.Name + ".npm2");
             if (!File.Exists(manifest)) throw new FileNotFoundException("Missing SDK manifest", manifest);
@@ -35,12 +39,16 @@ internal static partial class ProjectCli
             foreach (var verb in provider.Value.EnumerateArray())
                 imports.Add(new(2, verb.GetProperty("alias").GetString()!, provider.Name, verb.GetProperty("symbol").GetString()!));
         }
-        if (manifests.Count != 16 || imports.Count != 224)
-            throw new FormatException($"SDK must contain 16 providers and 224 verbs (got {manifests.Count}/{imports.Count}).");
+        if (manifests.Count != 20 || imports.Count != 273)
+            throw new FormatException($"SDK must contain 20 providers and 273 verbs (got {manifests.Count}/{imports.Count}).");
         HostRefSelection[] policies = [
             OsPolicy("Konsol Yetkisi", "konsol"), OsPolicy("Varlık Yetkisi", "assets"),
             OsPolicy("Kayıt Yetkisi", "save"), OsPolicy("Rastgele Yetkisi", "kripto"),
-            OsPolicy("Ağ Yetkisi", "ag", "ag")
+            OsPolicy("Ağ Yetkisi", "ag", "ag"),
+            OsPolicy("Dizin Yetkisi", "dosya.sistem", "dosya sistemi"),
+            OsPolicy("Süreç Yetkisi", "süreç", "süreç"),
+            OsPolicy("Uçbirim Yetkisi", "uçbirim", "uçbirim"),
+            OsPolicy("Üs Yetkisi", "üs", "üs")
         ];
         return new(manifests.ToArray(), imports.ToArray(), policies);
     }
@@ -124,10 +132,17 @@ internal static partial class ProjectCli
                 Console.SetError(diagnostics);
                 try
                 {
-                    var (ok, compiled, _) = BuildInternal(path, quiet: true);
+                    var (ok, compiled, _) = BuildInternal(path, quiet: true, strict: false);
                     if (ok && compiled is not null)
                         File.WriteAllText(Path.Combine(path, "result.txt"), Path.GetFileName(compiled.AppPath), Encoding.UTF8);
                     return ok ? 0 : 1;
+                }
+                catch (SourceException error)
+                {
+                    var d = error.Diagnostic;
+                    var location = $"{d.SourceName}:{d.Span.Start.Line}:{d.Span.Start.Column}";
+                    diagnostics.WriteLine($"{location}: source {d.Code}: {d.Message}");
+                    return 1;
                 }
                 catch (Exception error)
                 {

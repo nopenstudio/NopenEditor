@@ -11,8 +11,8 @@ internal data class Lesson(
 )
 
 internal val lessons = listOf(
-    Lesson("İlk program", "Bir metni konsola yazdır ve .app çıktısını tanı.",
-        """ "Merhaba, Nopen!" tut. """.trim(), "Merhaba, Nopen!",
+    Lesson("İlk program", "Bir metni konsola yaz ve .app çıktısını tanı.",
+        """ "Merhaba, Nopen!" >> yaz. """.trim(), "Merhaba, Nopen!",
         "Mesajı kendi adını içerecek şekilde değiştir. Derle ve Runtime’da aç."),
     Lesson("Saf veri ve işlemler", "İsimli veri oluştur, sayıları topla ve sonucu göster.",
         """
@@ -28,36 +28,35 @@ internal val lessons = listOf(
             "Koşul doğru" tut.
         }
         """.trimIndent(), "Koşul doğru", "Devam değerini Yanlış yap. Mesaj görünmemeli."),
-    Lesson("Tür çıkarımı ve tür kilidi",
-        "oluştur başlangıç değerinden türü çıkarır. Tam Sayı oluştur açık bir tür kilidi koyar. Yazı ile türü açıkça değiştir.",
+    Lesson("Tür kilidi ve bas",
+        "Türden sonra oluştur yazarak açık tür kilidi koy. bas satır atlamadan, yaz satır atlayarak yazar.",
         """
-        oluştur |Sayac|: 0.
-        Tam Sayı oluştur |X|: 5.
-        Sayac: Sayac + X.
-        Sayac tut.
-        Sayac: Yazı "on".
-        Sayac tut.
-        """.trimIndent(), "5\non", "X'e bir Yazı değeri atamayı dene ve E_TYPE hatasını gözlemle."),
+        Tam oluştur |Sayaç|: 0.
+        Tam oluştur |Artış|: 5.
+        Sayaç: Sayaç + Artış.
+        "Merhaba " >> bas.
+        "v2!" >> yaz.
+        Sayaç tut.
+        """.trimIndent(), "Merhaba v2!\n5", "Artış değerine Yazı atamayı dene ve E_TYPE hatasını gözlemle."),
     Lesson("Nesne ve Fiil",
-        "Parametreli blok otomatik olarak Fiil olur. Argümanları fiil adından önce ile veya >> ile yaz. " +
-            "Parametresiz fiili Fiil oluştur ile bildirip adıyla çalıştır. Bir Nesne çağrılamaz, ancak Fiil'e dönüştürülebilir.",
+        "Fiil bir türdür: Fiil oluştur küçük harfli fiil bildirir. Argümanları >> veya ile ile gönder.",
         """
-        oluştur |Ekran|: { Genişlik: 800. }
-        oluştur |Mesaj|: "".
-        oluştur |Topla|: Tam Sayı a, Tam Sayı b {
-            (a + b) tut.
+        Nesne oluştur |Ekran|: { Genişlik: 800. }
+        Yazı oluştur |Mesaj|: "".
+        Fiil oluştur |topla|: Tam İlk, Tam İkinci {
+            (İlk + İkinci) tut.
         }
-        Fiil oluştur |Selamla|: { Mesaj: "Merhaba!". }
-        30, 12 ile Topla tut.
-        30, 12 >> Topla tut.
-        Selamla.
+        Fiil oluştur |selamla|: { Mesaj: "Merhaba!". }
+        30, 12 ile topla tut.
+        30, 12 >> topla tut.
+        selamla.
         Mesaj tut.
         Ekran: Fiil { Mesaj: "Ekran hazır.". }
         Ekran.
         Mesaj tut.
         """.trimIndent(), "42\n42\nMerhaba!\nEkran hazır.",
         "Ekran. satırını tür dönüşümünün önüne taşı ve E_NOT_CALLABLE hatasını gözlemle."),
-    Lesson("Konsoldan girdi", "C11 çalışma zamanına satır gönder ve geri yazdır.",
+    Lesson("Konsoldan girdi", "C11 çalışma zamanına satır gönder ve geri yaz.",
         """
         İsim: >> satıroku.
         İsim tut.
@@ -65,8 +64,8 @@ internal val lessons = listOf(
         input = "Deniz"),
     Lesson("Operatör tablosu", "Aynı kanonik operatöre iki ek ad tanımla.",
         """
-        create |Birinci|: 2.
-        yap |İkinci|: 3.
+        Tam create |Birinci|: 2.
+        Tam yap |İkinci|: 3.
         (Birinci'nin değeri + İkinci'nin değeri) tut.
         """.trimIndent(), "5", "nopen.nst dosyasına ikinci bir create satırı ekle. Çakışma hatasını doğrula.",
         table = "# Ek operatör adları\noluştur create\noluştur yap\n"),

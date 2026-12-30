@@ -7,7 +7,7 @@ internal fun canonicalName(text: String): String =
     Normalizer.normalize(Normalizer.normalize(text, Normalizer.Form.NFC).lowercase(Locale.forLanguageTag("tr")), Normalizer.Form.NFC)
 
 internal object OperatorTable {
-    val operators = listOf("oluştur", "fiil", "sil", "ise", "tekrarla", "tut", "değil", "ile", "bu", "Doğru", "Yanlış")
+    val operators = listOf("oluştur", "fiil", "sil", "ise", "tekrarla", "tut", "değil", "ile", "kat", "bu", "Doğru", "Yanlış")
     const val DUPLICATE = "İki aynı operatör adı bulunamaz"
     private val canonical = operators.associateBy(::canonicalName)
 

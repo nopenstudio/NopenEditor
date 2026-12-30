@@ -28,6 +28,7 @@ internal data class InstalledPackageResult(
     val sha256: String,
     val libRelativePath: String,
     val exportsCount: Int,
+    val templatesCount: Int = 0,
 )
 
 internal class PackageManager(
@@ -163,6 +164,7 @@ internal class PackageManager(
             sha256 = expectedSha,
             libRelativePath = relLibPath,
             exportsCount = manifest?.exports?.size ?: 0,
+            templatesCount = manifest?.templates?.size ?: 0,
         )
     }
 
@@ -225,17 +227,21 @@ internal class PackageManager(
         return buildList {
             for ((id, dep) in deps) {
                 val manifest = cachedManifest(id, dep.version) ?: continue
-                val ns = manifest.namespace.ifBlank { manifest.module }
-                if (ns.isNotBlank()) {
-                    val directive = studio.nopen.editor.editor.SdkCatalog.toTurkishTemelAl(ns)
+                val moduleName = manifest.module.ifBlank { id }
+                val ns = manifest.namespace.ifBlank { moduleName }
+                if (moduleName.isNotBlank()) {
+                    val directive = SdkCatalog.toTurkishKat(moduleName)
                     add(
                         CompletionItem(
-                            label = "$ns (Temel Al)",
+                            label = "$ns (kat)",
                             insertText = directive,
-                            detail = "$ns kütüphanesini kapsam içine temel alır",
+                            detail = "$moduleName kütüphanesini kapsam içine katar",
                             source = id,
                         )
                     )
+                }
+                manifest.templates.forEach { tpl ->
+                    addAll(tpl.toCompletionItems(id))
                 }
                 manifest.exports.forEach { export ->
                     addAll(export.toCompletionItems(id, ns))
@@ -251,6 +257,11 @@ internal class PackageManager(
                 val manifest = cachedManifest(id, dep.version) ?: continue
                 if (manifest.namespace.isNotBlank()) add(manifest.namespace)
                 if (manifest.module.isNotBlank()) add(manifest.module)
+                manifest.templates.forEach { tpl ->
+                    add(tpl.name)
+                    tpl.verbs.forEach { add(it.name) }
+                    tpl.hooks.forEach { add(it) }
+                }
                 manifest.exports.forEach { add(it.name) }
             }
         }
@@ -297,7 +308,7 @@ internal class PackageManager(
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "NopenEditor/0.3.0 (NopenOS API 3.5)")
+                setRequestProperty("User-Agent", "NopenEditor/0.5.0-alpha (NopenOS API 4.0)")
             }
             try {
                 val code = connection.responseCode

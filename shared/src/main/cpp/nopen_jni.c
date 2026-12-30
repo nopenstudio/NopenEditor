@@ -10,9 +10,12 @@
 #include "nopen_host_api1.h"
 #include "nopen_host_api2.h"
 #include "nopen_net_api35.h"
+#include "nopen_shell_api4.h"
 #include "nopen_script_api1.h"
 #include "nopen_script_api2.h"
 #include "nopen_script_api35.h"
+
+extern const struct np_module_v1 *npa4_script_module(const char *provider);
 
 #ifndef NOPEN_TLS_OPENSSL
 extern bool npa_tls_android_jni_init(JavaVM *vm, JNIEnv *env);
@@ -209,9 +212,14 @@ static bool configure_session(editor_session *session, const char *assets, const
     }
     if (npa_net_configure(session->api, &net_cfg) != NPA_OK) return false;
 
+    /* Always configure API 4 shell/system state (grants = 0 => default deny). */
+    npa4_config shell_cfg = { .grants = 0, .input_fd = -1, .output_fd = -1 };
+    if (npa4_configure(session->api, &shell_cfg) != NPA_OK) return false;
+
     return npa_script_register(session->api, session->runtime) &&
            npa2_script_register(session->api, session->runtime) &&
            npa35_script_register(session->api, session->runtime) &&
+           npa4_script_register(session->api, session->runtime) &&
            (!console || (nopen_embed_allow_policy(session->runtime, "sys", "konsol", 7) &&
                          nopen_embed_allow_policy(session->runtime, "os", "konsol", 3))) &&
            (!assets || nopen_embed_allow_policy(session->runtime, "os", "assets", 3)) &&
@@ -429,6 +437,9 @@ Java_studio_nopen_editor_runtime_NativeCalls_sdkCounts(JNIEnv *env, jobject targ
     static const char *const api35_providers[] = {
         "os.ag"
     };
+    static const char *const api4_providers[] = {
+        "os.dosya.sistem", "os.surec", "os.ucbirim", "os.us"
+    };
     jint counts[2] = {0, 0};
     for (size_t i = 0; i < sizeof(api1_providers) / sizeof(*api1_providers); ++i) {
         const struct np_module_v1 *m = npa_script_module(api1_providers[i]);
@@ -446,6 +457,13 @@ Java_studio_nopen_editor_runtime_NativeCalls_sdkCounts(JNIEnv *env, jobject targ
     }
     for (size_t i = 0; i < sizeof(api35_providers) / sizeof(*api35_providers); ++i) {
         const struct np_module_v1 *m = npa35_script_module(api35_providers[i]);
+        if (m) {
+            counts[0] += 1;
+            counts[1] += (jint)m->export_count;
+        }
+    }
+    for (size_t i = 0; i < sizeof(api4_providers) / sizeof(*api4_providers); ++i) {
+        const struct np_module_v1 *m = npa4_script_module(api4_providers[i]);
         if (m) {
             counts[0] += 1;
             counts[1] += (jint)m->export_count;

@@ -7,7 +7,7 @@ import studio.nopen.editor.runtime.NetAllowRule
 
 class NetPolicyTest {
     @Test fun runtimeBackendLabelMatchesApi35Contract() {
-        assertEquals("NopenOS API 3.5 (API 1/2A uyumlu)", NativeNopenRuntime().backendName)
+        assertEquals("NopenOS API 4.0 (API 1/2A/3.5 uyumlu)", NativeNopenRuntime().backendName)
     }
 
     @Test fun netAllowRuleAcceptsValidHostPortSpecsAndRejectsWildcards() {

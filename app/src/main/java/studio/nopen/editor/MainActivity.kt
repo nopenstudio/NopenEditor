@@ -380,7 +380,7 @@ class MainActivity : ComponentActivity() {
             for (button in listOf(saveAction, undoAction, redoAction)) {
                 addView(button, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(6) })
             }
-            val keys = listOf("oluştur", "Fiil", "ile", ">>", "ise", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
+            val keys = listOf("kat", "oluştur", "Fiil", ">>", "ile", "ise", "değil", "tut", "sil", "tekrarla", "{ }", "[ ]", "'", ":", "|", ".")
             for (key in keys) {
                 addView(action(key, Palette.text, Palette.raised, horizontalPadding = 11,
                     radius = 18, outline = Palette.border) {
@@ -705,12 +705,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showSdk() = safely {
-        val catalog = assets.open("nopen-sdk/api35.editor.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+        val catalog = assets.open("nopen-sdk/api4.editor.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
         val providers = catalog.getJSONObject("providers")
         val types = catalog.getJSONObject("types")
         val names = providers.keys().asSequence().sorted().toList()
         val totalVerbs = names.sumOf { providers.getJSONArray(it).length() }
-        AlertDialog.Builder(this).setTitle("NopenOS API 3.5 (${names.size} sağlayıcı · $totalVerbs fiil)")
+        AlertDialog.Builder(this).setTitle("NopenOS API 4.0 (${names.size} sağlayıcı · $totalVerbs fiil)")
             .setItems(names.map { "$it · ${providers.getJSONArray(it).length()}" }.toTypedArray()) { _, index ->
                 val name = names[index]
                 val verbs = providers.getJSONArray(name)
@@ -818,7 +818,7 @@ class MainActivity : ComponentActivity() {
 
     private fun showAppSettings() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
-        val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript derleyicisi · NopenOS API 3.5" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
+        val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript v2 derleyicisi · NopenOS API 4.0" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
         val catalogInfo = "Paket kataloğu: ${catalogState.catalogUrl}"
         val text = listOfNotNull(getString(R.string.app_version, version), compiler, catalogInfo, lastWarning, projectWarning).distinct().joinToString("\n\n")
         AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text)
@@ -918,9 +918,14 @@ class MainActivity : ComponentActivity() {
                         safely { store.persist(workspaces.values, active) }
                         refreshEditor()
                         drawer.updateCatalog(catalogState.copy(statusMessage = null))
+                        val details = buildList {
+                            add(installed.libRelativePath)
+                            if (installed.templatesCount > 0) add("${installed.templatesCount} şablon")
+                            add("${installed.exportsCount} fiil")
+                        }.joinToString(" · ")
                         Toast.makeText(
                             this,
-                            "${pkg.name} v${installed.version} kuruldu (${installed.libRelativePath} · ${installed.exportsCount} fiil).",
+                            "${pkg.name} v${installed.version} kuruldu ($details).",
                             Toast.LENGTH_LONG,
                         ).show()
                     },

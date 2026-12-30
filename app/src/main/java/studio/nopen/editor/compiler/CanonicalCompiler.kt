@@ -50,7 +50,7 @@ internal class CanonicalCompiler(private val context: Context) {
             context.assets.open("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
             val sdk = File(stage, "nopen-sdk").apply { mkdir() }
             for (name in context.assets.list("nopen-sdk").orEmpty()) {
-                if (name == "api35.editor.json" || name.matches(Regex("os\\.[a-z]+\\.npm2"))) {
+                if (name == "api4.editor.json" || name.matches(Regex("os\\.[a-z.]+\\.npm2"))) {
                     context.assets.open("nopen-sdk/$name").use { from ->
                         File(sdk, name).outputStream().use { from.copyTo(it) }
                     }

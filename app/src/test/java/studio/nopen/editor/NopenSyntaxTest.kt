@@ -8,15 +8,22 @@ import studio.nopen.editor.editor.NopenSyntax
 import studio.nopen.editor.editor.NopenSyntax.Kind
 
 class NopenSyntaxTest {
-    @Test fun highlightsAllSixSemanticRolesAndComments() {
+    @Test fun highlightsNopenScriptV2OperatorsTemplatesAndLowercaseVerbs() {
         val source = """
-            // Topluyo bot
-            Topluyo'yu Temel Al.
-            Bot: "TOKEN" >> Başlat.
-            Süre: 5000.
-            Aktif: Doğru.
-            Bot, "Aktifim!" >> Yanıtla.
-            (Bot >> Aktif Mi) = 1 ise tekrarla.
+            // Topluyo bot v2
+            kat "topluyo".
+            Bot oluştur Yankı Bot: {
+                "ANAHTAR" >> anahtar.
+                30 >> kalp atışı.
+                Aktif: Doğru.
+                Komut oluştur Durum: {
+                    Fiil oluştur çalış: {
+                        "Aktifim!" >> bu'daki yanıtla.
+                    }
+                }
+                Aktif değil ise { >> durdur. }
+                (>> aktif mi) = 1 ise tekrarla.
+            }
         """.trimIndent()
 
         val tokens = NopenSyntax.tokenize(source)
@@ -26,32 +33,40 @@ class NopenSyntaxTest {
         }
 
         val pairs = tokens.map { it.kind to source.substring(it.start, it.end) }
-        assertTrue(Kind.COMMENT to "// Topluyo bot" in pairs)
-        assertTrue(Kind.VARIABLE to "Topluyo" in pairs)
-        assertTrue(Kind.OPERATOR to "'yu" in pairs)
-        assertTrue(Kind.KEYWORD to "Temel Al" in pairs)
-        assertTrue(Kind.STRING to "\"TOKEN\"" in pairs)
+        assertTrue(Kind.COMMENT to "// Topluyo bot v2" in pairs)
+        assertTrue(Kind.KEYWORD to "kat" in pairs)
+        assertTrue(Kind.STRING to "\"topluyo\"" in pairs)
+        assertTrue(Kind.VARIABLE to "Bot" in pairs)
+        assertTrue(Kind.KEYWORD to "oluştur" in pairs)
+        assertTrue(Kind.VARIABLE to "Yankı" in pairs)
+        assertTrue(Kind.STRING to "\"ANAHTAR\"" in pairs)
         assertTrue(Kind.OPERATOR to ">>" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Başlat" in pairs)
-        assertTrue(Kind.NUMBER to "5000" in pairs)
+        assertTrue(Kind.CALL_TARGET to "anahtar" in pairs)
+        assertTrue(Kind.NUMBER to "30" in pairs)
+        assertTrue(Kind.CALL_TARGET to "kalp" in pairs)
+        assertTrue(Kind.CALL_TARGET to "atışı" in pairs)
         assertTrue(Kind.NUMBER to "Doğru" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Yanıtla" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Aktif" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Mi" in pairs)
+        assertTrue(Kind.VARIABLE to "Komut" in pairs)
+        assertTrue(Kind.KEYWORD to "Fiil" in pairs)
+        assertTrue(Kind.CALL_TARGET to "çalış" in pairs)
+        assertTrue(Kind.OPERATOR to "'daki" in pairs)
+        assertTrue(Kind.CALL_TARGET to "yanıtla" in pairs)
+        assertTrue(Kind.KEYWORD to "değil" in pairs)
         assertTrue(Kind.KEYWORD to "ise" in pairs)
         assertTrue(Kind.KEYWORD to "tekrarla" in pairs)
     }
 
     @Test fun highlightsQualifiedLocativeAndIleCallTargets() {
-        val source = "İstek: Oturum, \"GET\", Adres >> HTTP'deki İstek Oluştur.\nSonuç: 30, 12 ile Topla tut."
+        val source = "İstek: Oturum, \"GET\", Adres >> HTTP'deki istek.\nSonuç: 30, 12 ile topla tut.\n\"Merhaba\" >> bas.\n\"Dünya\" >> yaz."
         val pairs = tokens(source)
         assertTrue(Kind.VARIABLE to "HTTP" in pairs)
         assertTrue(Kind.OPERATOR to "'deki" in pairs)
-        assertTrue(Kind.CALL_TARGET to "İstek" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Oluştur" in pairs)
+        assertTrue(Kind.CALL_TARGET to "istek" in pairs)
         assertTrue(Kind.OPERATOR to "ile" in pairs)
-        assertTrue(Kind.CALL_TARGET to "Topla" in pairs)
+        assertTrue(Kind.CALL_TARGET to "topla" in pairs)
         assertTrue(Kind.KEYWORD to "tut" in pairs)
+        assertTrue(Kind.CALL_TARGET to "bas" in pairs)
+        assertTrue(Kind.CALL_TARGET to "yaz" in pairs)
     }
 
     @Test fun treatsCommentsAndStringsAsWholeTokens() {
@@ -71,21 +86,21 @@ class NopenSyntaxTest {
     }
 
     @Test fun respectsTurkishBoundariesAndCurlyApostropheSuffixes() {
-        val pairs = tokens("özetoluştur Doğruluk Ekran’daki Gönder")
+        val pairs = tokens("özetoluştur Doğruluk Ekran’daki gönder")
         assertEquals(
             listOf(
                 Kind.VARIABLE to "özetoluştur",
                 Kind.VARIABLE to "Doğruluk",
                 Kind.VARIABLE to "Ekran",
                 Kind.OPERATOR to "’daki",
-                Kind.CALL_TARGET to "Gönder",
+                Kind.CALL_TARGET to "gönder",
             ),
             pairs,
         )
     }
 
     @Test fun matchesNestedBlockBracesAndIgnoresStringsAndComments() {
-        val source = "Ad = \"{\" ise { // }\n    Bot, \"}\" >> Yanıtla.\n}"
+        val source = "Ad = \"{\" ise { // }\n    \"}\" >> yanıtla.\n}"
         val openIdx = source.indexOf("ise {") + 4
         val closeIdx = source.lastIndexOf('}')
         assertEquals(openIdx to closeIdx, NopenSyntax.findMatchingBrace(source, openIdx))

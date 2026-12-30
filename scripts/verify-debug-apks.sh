@@ -20,11 +20,15 @@ with ZipFile(path) as apk:
         if path.startswith("app/"):
             assert f"lib/{abi}/libnopen_compiler.so" in entries, f"missing {abi} compiler"
     if path.startswith("app/"):
-        providers = json.loads(apk.read("assets/nopen-sdk/api35.editor.json"))["providers"]
-        assert len(providers) == 16 and sum(map(len, providers.values())) == 224
+        providers = json.loads(apk.read("assets/nopen-sdk/api4.editor.json"))["providers"]
+        assert len(providers) == 20 and sum(map(len, providers.values())) == 273
         assert "os.ag" in providers and len(providers["os.ag"]) == 34
+        assert "os.dosya.sistem" in providers and len(providers["os.dosya.sistem"]) == 15
+        assert "os.surec" in providers and len(providers["os.surec"]) == 15
+        assert "os.ucbirim" in providers and len(providers["os.ucbirim"]) == 7
+        assert "os.us" in providers and len(providers["os.us"]) == 12
         assert all(f"assets/nopen-sdk/{provider}.npm2" in apk.namelist() for provider in providers)
-        print("APK_SDK PASS providers=16 verbs=224")
+        print("APK_SDK PASS providers=20 verbs=273")
     for name in entries:
         elf = apk.read(name)
         assert elf[:6] == b"\x7fELF\x02\x01", name

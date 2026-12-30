@@ -22,8 +22,8 @@ for original, android in (
     ("JsonSerializer.Deserialize<ProjectManifest>(json, CompactJson)",
      "JsonSerializer.Deserialize(json, AndroidManifestJson.Default.ProjectManifest)"),
     ("var libOutputs = new List<string>();", "var sdk = ReadAndroidSdk(projectDir);\n        var libOutputs = new List<string>();"),
-    ("CompilationProviders.Resolve(modName, libOutputs, [], entryImports)",
-     "CompilationProviders.Resolve(modName, libOutputs, sdk.Manifests, entryImports.Concat(sdk.Imports).ToArray(), hostRefSelections: sdk.HostRefs)"),
+    ("CompilationProviders.Resolve(modName, libOutputs, [], entryImports, sourceLibraries: inputs)",
+     "CompilationProviders.Resolve(modName, libOutputs, sdk.Manifests, entryImports.Concat(sdk.Imports).ToArray(), hostRefSelections: sdk.HostRefs, sourceLibraries: inputs)"),
     ("var nativeManifests = new List<string>();", "var nativeManifests = new List<string>(sdk.Manifests);"),
     ("var hostRefs = new List<HostRefSelection>();", "var hostRefs = new List<HostRefSelection>(sdk.HostRefs);"),
     ("CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,",
@@ -81,7 +81,7 @@ cp .nopenscript/Runtime/fixtures/std_native.npm2 "$work/assets/"
 sdk="$PWD/shared/src/main/cpp/nopenos/sdk"
 rm -rf "$work/assets/nopen-sdk"
 mkdir -p "$work/assets/nopen-sdk"
-cp "$sdk"/api35.editor.json "$sdk"/os.*.npm2 "$work/assets/nopen-sdk/"
+cp "$sdk"/api4.editor.json "$sdk"/os.*.npm2 "$work/assets/nopen-sdk/"
 build_unicode() {
     local rid="$1" compiler="$2" archiver="$3"
     mkdir -p "$work/unicode/$rid"
