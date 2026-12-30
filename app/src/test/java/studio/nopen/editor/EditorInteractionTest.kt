@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import studio.nopen.editor.editor.CodeCompletion
 import studio.nopen.editor.editor.CompletionIndex
 import studio.nopen.editor.editor.CompletionItem
 import studio.nopen.editor.editor.QuietDiagnostics
@@ -55,7 +56,7 @@ class EditorInteractionTest {
     }
 
     @Test fun bracesBlankAndCommentLinesDoNotWaitForPeriod() {
-        for (source in listOf("Bot oluştur Yankı: {", " { // açılış", "}", "}", " // örnek.", "# açıklama", "  ")) {
+        for (source in listOf("Bot oluştur Yankı: {", " { // açılış", "}", " // örnek.", "# açıklama", "  ")) {
             val validator = QuietDiagnostics()
             validator.edited(source, 0, source.length, 0)
             assertFalse(source, validator.state is QuietDiagnostics.State.Waiting)
@@ -94,6 +95,14 @@ class EditorInteractionTest {
         val childCaret = text.indexOf("        y")
         assertFalse(index.suggest("ana.ns", text, childCaret).any { it.owner == "Bot" || it.owner == "Pencere" })
         assertTrue(index.suggest("ana.ns", "anahtar", 7).none { it.owner == "Bot" })
+    }
+
+    @Test fun completionReplacesTheWholeMultiwordCallPrefix() {
+        val text = "30 >> kalp at"
+        assertEquals(CodeCompletion.PrefixMatch(6, "kalp at"), CodeCompletion.extractPrefix(text, text.length))
+        val item = CompletionItem("Bot.kalp atışı", "kalp atışı", "", "topluyo", "Bot")
+        assertEquals(listOf(item), CodeCompletion.suggest(text, text.length, emptyList(),
+            listOf(item), context = listOf("Bot")))
     }
 
     @Test fun projectIndexReplacesEditedDeclarationsAndRemovesDeletedFiles() {

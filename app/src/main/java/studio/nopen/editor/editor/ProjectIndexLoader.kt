@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import studio.nopen.editor.compiler.CanonicalCompiler
 import studio.nopen.editor.packages.PackageManager
+import studio.nopen.editor.project.ProjectArchive
 import studio.nopen.editor.project.ProjectManifest
 import studio.nopen.editor.project.WorkspaceNode
 import studio.nopen.editor.project.readBinary
@@ -56,16 +57,16 @@ internal class ProjectIndexLoader(context: Context, private val packages: Packag
         val index = CompletionIndex(sdk, libraryItems, parents)
         val out = manifest?.outDir?.takeUnless { it == "." }
         val assets = manifest?.assetsDir?.takeUnless { it == "." }
-        var files = 0
+        var entries = 0
         fun walk(node: WorkspaceNode, prefix: String, depth: Int) {
-            if (depth > 16 || files >= 256 || Thread.currentThread().isInterrupted) return
+            if (depth >= ProjectArchive.MAX_DEPTH || Thread.currentThread().isInterrupted) return
             for (child in runCatching { node.children() }.getOrDefault(emptyList())) {
-                if (files >= 256 || Thread.currentThread().isInterrupted) break
+                if (entries >= ProjectArchive.MAX_ENTRIES || Thread.currentThread().isInterrupted) break
+                entries++
                 val path = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
                 if (child.name.startsWith('.') || path == out || path == assets) continue
                 if (child.isDirectory) walk(child, path, depth + 1)
                 else if (child.name.endsWith(".ns", ignoreCase = true)) {
-                    files++
                     runCatching { SourceSymbols(read(path), path) }.getOrNull()?.let { index.replaceSource(path, it) }
                 }
             }

@@ -159,7 +159,33 @@ internal object CodeCompletion {
                 break
             }
         }
+        // After a call operator, replace the complete multiword prefix.
+        val lineStart = text.lastIndexOf('\n', safeCursor - 1) + 1
+        val line = text.subSequence(lineStart, safeCursor)
+        val tokens = NopenSyntax.tokenize(line)
+        val call = tokens.lastOrNull { token ->
+            token.kind == NopenSyntax.Kind.OPERATOR && line.subSequence(token.start, token.end).toString() in setOf(">>", "ile")
+        }
+        if (call != null) {
+            val phrase = line.subSequence(call.end, line.length)
+            if (phrase.all { it.isLetterOrDigit() || it.isWhitespace() || it in "._'’" }) {
+                start = lineStart + call.end + (phrase.length - phrase.trimStart().length)
+            }
+        }
         return PrefixMatch(start, text.subSequence(start, safeCursor).toString())
+    }
+
+    data class IndexedItem(
+        val item: CompletionItem,
+        val label: String,
+        val insertion: String,
+        val tail: String,
+        val owner: String?,
+    )
+
+    fun index(items: List<CompletionItem>): List<IndexedItem> = items.distinctBy { it.label to it.owner }.map {
+        IndexedItem(it, normalizeQuery(it.label), normalizeQuery(it.insertText),
+            normalizeQuery(it.label.substringAfterLast('.')), it.owner?.let(::normalizeQuery))
     }
 
     fun suggest(
@@ -170,6 +196,15 @@ internal object CodeCompletion {
         limit: Int = 12,
         context: List<String> = emptyList(),
         symbols: List<CompletionItem> = emptyList(),
+    ): List<CompletionItem> = suggestIndexed(text, cursor, index(packageExports + sdkItems), limit, context, symbols)
+
+    fun suggestIndexed(
+        text: CharSequence,
+        cursor: Int,
+        indexed: List<IndexedItem>,
+        limit: Int,
+        context: List<String>,
+        symbols: List<CompletionItem>,
     ): List<CompletionItem> {
         val prefix = extractPrefix(text, cursor)
         val query = prefix.query.trim()
@@ -177,17 +212,19 @@ internal object CodeCompletion {
         val scoped = context.map(::normalizeQuery)
         val explicitOwner = normalized.substringBeforeLast('.', "")
         if (query.isEmpty() && scoped.isEmpty()) return emptyList()
-        val all = (symbols + packageExports + sdkItems).distinctBy { it.label to it.owner }
-        val scored = all.mapNotNull { item ->
-            val owner = item.owner?.let(::normalizeQuery)
+        val all = index(symbols) + indexed
+        val localSymbols = symbols.toSet()
+        val scored = all.mapNotNull { entry ->
+            val item = entry.item
+            val owner = entry.owner
             val contextRank = if (owner == null) scoped.size else scoped.indexOf(owner)
             if (owner != null && contextRank == -1 && !(explicitOwner.isNotEmpty() && owner.startsWith(explicitOwner))) {
                 return@mapNotNull null
             }
-            if (query.isEmpty() && owner == null && item !in symbols) return@mapNotNull null
-            val labelNorm = normalizeQuery(item.label)
-            val insertNorm = normalizeQuery(item.insertText)
-            val tailNorm = normalizeQuery(item.label.substringAfterLast('.'))
+            if (query.isEmpty() && owner == null && item !in localSymbols) return@mapNotNull null
+            val labelNorm = entry.label
+            val insertNorm = entry.insertion
+            val tailNorm = entry.tail
             val rank = when {
                 item.insertText.startsWith("kat \"") && "." !in normalized && labelNorm.startsWith(normalized) -> -2
                 item.label.endsWith("(Şablon)") && "." !in normalized && labelNorm.startsWith(normalized) -> -1

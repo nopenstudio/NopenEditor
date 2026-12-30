@@ -11,8 +11,8 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 internal object ProjectArchive {
-    private const val MAX_ENTRIES = 10_000
-    private const val MAX_DEPTH = 64
+    const val MAX_ENTRIES = 10_000
+    const val MAX_DEPTH = 64
     private const val MAX_BYTES = 128L * 1024 * 1024
 
     fun write(root: WorkspaceNode, output: OutputStream, drafts: Map<String, String> = emptyMap()) {

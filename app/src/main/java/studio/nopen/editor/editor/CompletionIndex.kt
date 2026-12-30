@@ -22,6 +22,7 @@ internal class SourceSymbols(text: String, path: String) {
             if (delimiter !in ":.{}") continue
             val header = text.substring(start, token.start).trim()
             val declaration = declarationPattern.matchEntire(header)
+                ?: declarationPattern.matchEntire(header.substringAfterLast('\n').trim())
             val type = declaration?.groupValues?.get(1)?.trim()
             val name = declaration?.groupValues?.get(2)?.trim()?.removeSurrounding("|")?.trim()
             if (!name.isNullOrEmpty() && type != null) {
@@ -68,6 +69,7 @@ internal class CompletionIndex(
     private val libraries: List<CompletionItem>,
     private val bases: Map<String, String> = emptyMap(),
 ) {
+    private val staticItems = CodeCompletion.index(sdk + libraries)
     private val sources = linkedMapOf<String, SourceSymbols>()
 
     fun replaceSource(path: String, symbols: SourceSymbols?) {
@@ -88,6 +90,6 @@ internal class CompletionIndex(
         }
         val symbols = local?.symbolsAt(cursor).orEmpty() +
             sources.filterKeys { it != path }.values.flatMap { it.externalSymbols() }
-        return CodeCompletion.suggest(text, cursor, sdk, libraries, limit, context, symbols)
+        return CodeCompletion.suggestIndexed(text, cursor, staticItems, limit, context, symbols)
     }
 }
