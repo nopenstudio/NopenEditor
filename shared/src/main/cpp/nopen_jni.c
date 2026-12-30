@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nopen_embed.h"
+#ifdef __ANDROID__
+#include "android_script_host.h"
+#endif
 #include "napp_native.h"
 #include "nopen_host_api1.h"
 #include "nopen_host_api2.h"
@@ -34,6 +37,9 @@ typedef struct {
     jmethodID input;
     jmethodID error;
     jmethodID clear;
+#ifdef __ANDROID__
+    android_script_host android_host;
+#endif
 } editor_session;
 
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
@@ -280,11 +286,15 @@ Java_studio_nopen_editor_runtime_NativeCalls_create(JNIEnv *env, jobject target,
     const nopen_embed_callbacks_t hooks = { send_output, send_tut, send_error, stdin_line, session };
     session->runtime = nopen_embed_create(&hooks);
     if (!session->runtime) goto fail;
+#ifdef __ANDROID__
+    if (!android_script_register(session->runtime, &session->android_host, env, session->callbacks)) goto fail;
+#endif
     nopen_embed_set_stdout_raw_callback(session->runtime, send_output_raw);
     nopen_embed_set_limits(session->runtime, UINT64_MAX, 64u * 1024u * 1024u, 512);
     return (jlong)(intptr_t)session;
 
 fail:
+    nopen_embed_destroy(session->runtime);
     if (session->callbacks) (*env)->DeleteGlobalRef(env, session->callbacks);
     free(session);
     return 0;
@@ -325,7 +335,8 @@ Java_studio_nopen_editor_runtime_NativeCalls_configure(JNIEnv *env, jobject targ
                                                        jbyteArray assets, jbyteArray save,
                                                        jboolean console, jboolean allow_network,
                                                        jobjectArray net_hosts, jintArray net_ports,
-                                                       jbyteArray ca_pem) {
+                                                       jbyteArray ca_pem, jboolean allow_background,
+                                                       jboolean allow_notifications) {
     (void)target;
     editor_session *session = (editor_session *)(intptr_t)handle;
     char *assets_path = path_from_java(env, assets);
@@ -375,6 +386,10 @@ Java_studio_nopen_editor_runtime_NativeCalls_configure(JNIEnv *env, jobject targ
         ok = configure_session(session, assets_path, save_path, console == JNI_TRUE, true,
                                allow_network == JNI_TRUE, rules, (size_t)host_count,
                                (npa_span){pem_buf, pem_len});
+        if (ok && allow_background == JNI_TRUE)
+            ok = nopen_embed_allow_policy(session->runtime, "android", "arkaplan", 1);
+        if (ok && allow_notifications == JNI_TRUE)
+            ok = nopen_embed_allow_policy(session->runtime, "android", "bildirim", 1);
     }
 
     if (ports && net_ports) (*env)->ReleaseIntArrayElements(env, net_ports, ports, JNI_ABORT);

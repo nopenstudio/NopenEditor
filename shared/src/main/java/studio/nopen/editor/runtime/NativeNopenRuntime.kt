@@ -1,5 +1,6 @@
 package studio.nopen.editor.runtime
 
+import android.content.Context
 import android.view.Surface
 import androidx.annotation.Keep
 import studio.nopen.editor.runtime.NopenRuntimeBridge.Phase
@@ -29,6 +30,8 @@ object NativeCalls {
         netAllowHosts: Array<ByteArray>,
         netAllowPorts: IntArray,
         caPem: ByteArray?,
+        allowBackground: Boolean,
+        allowNotifications: Boolean,
     ): Boolean
     external fun cancel(handle: Long)
     external fun destroy(handle: Long)
@@ -43,18 +46,28 @@ interface NativeCallbacks {
     fun input(capacity: Int): ByteArray
     fun error(status: Int, function: Int, pc: Int, message: ByteArray)
     fun clear() = Unit
+    fun androidCall(operation: Int, arguments: Array<ByteArray>, options: Int): ByteArray = byteArrayOf()
 }
 
-class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridge {
+class NativeNopenRuntime(
+    private val filesDir: File? = null,
+    private val appContext: Context? = null,
+) : NopenRuntimeBridge {
     override val backendName = "NopenOS API 4.0 (API 1/2A/3.5 uyumlu)"
 
     override fun start(request: NopenRuntimeBridge.Request, listener: NopenRuntimeBridge.Listener): NopenRuntimeBridge.Session =
-        Execution(request, listener, filesDir).also { worker.execute(it::run) }
+        Execution(request, listener, filesDir, appContext?.let {
+            val requested = request.bytecode?.let { bytes ->
+                AppPolicyInspector.inspectAll(bytes, request.libraries).any { it.nominal == "android:bildirim" }
+            } ?: false
+            AndroidScriptHost(it.applicationContext, request.projectId, requested && request.allowNotifications)
+        }).also { worker.execute(it::run) }
 
     private class Execution(
         private val request: NopenRuntimeBridge.Request,
         private val listener: NopenRuntimeBridge.Listener,
         private val filesDir: File?,
+        private val androidHost: AndroidScriptHost?,
     ) : NopenRuntimeBridge.Session, NativeCallbacks {
         private val lock = ReentrantLock()
         private val inputChanged = lock.newCondition()
@@ -114,6 +127,8 @@ class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridg
                     hosts,
                     ports,
                     request.netCaPem,
+                    request.allowBackground,
+                    request.allowNotifications,
                 )
                 val ready = allowed && NativeCalls.load(runtime, bytes, request.libraries.toTypedArray())
                 if (!ready) {
@@ -131,6 +146,22 @@ class NativeNopenRuntime(private val filesDir: File? = null) : NopenRuntimeBridg
                 NativeCalls.destroy(runtime)
             }
         }
+
+        override fun androidCall(operation: Int, arguments: Array<ByteArray>, options: Int): ByteArray {
+            val host = androidHost ?: return byteArrayOf()
+            val values = arguments.map { it.toString(Charsets.UTF_8) }
+            return runCatching {
+                when (operation) {
+                    0 -> result(host.post(values[0], values[1], values[2], values[3], options and 1 != 0, options and 2 != 0))
+                    1 -> result(host.clear(values[0]))
+                    2 -> host.read(values[0]).toByteArray(Charsets.UTF_8)
+                    3 -> result(host.store(values[0], values[1]))
+                    else -> byteArrayOf()
+                }
+            }.getOrDefault(byteArrayOf())
+        }
+
+        private fun result(ok: Boolean): ByteArray = byteArrayOf(if (ok) 1 else 0)
 
         override fun output(bytes: ByteArray) = lock.withLock {
             if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8)))
