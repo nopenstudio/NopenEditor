@@ -1,6 +1,17 @@
 package studio.nopen.editor
 
+import org.json.JSONObject
 import org.junit.Assert.*
+import studio.nopen.editor.compiler.CanonicalCompiler
+import studio.nopen.editor.packages.CatalogPackage
+import studio.nopen.editor.packages.PackageManager
+import studio.nopen.editor.project.DraftStore
+import studio.nopen.editor.project.LocalNode
+import studio.nopen.editor.project.ProjectManifest
+import studio.nopen.editor.project.Workspace
+import studio.nopen.editor.project.buildInputs
+import studio.nopen.editor.project.buildProject
+import studio.nopen.editor.runtime.RuntimeLink
 import org.junit.Test
 import studio.nopen.editor.compiler.CanonicalCompilerCalls
 import studio.nopen.editor.compiler.MobileCompiler
@@ -836,53 +847,73 @@ class NativeHostRuntimeTest {
         }
     }
 
-    @Test fun api35CanonicalCompilerLinksRealTopluyoBotNbl() {
-        val realNbl = listOf(
-            File("../topluyo-ns/build/topluyo-bot.nbl"),
-            File("../../topluyo-ns/build/topluyo-bot.nbl"),
-        ).firstOrNull { it.isFile } ?: return
-        val nblBytes = realNbl.readBytes()
-        val appBytes = withProject(api35Examples[1].source, "", sdk = true) { folder ->
-            val libs = File(folder, "libs").apply { mkdir() }
-            File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
-            val (status, diagnostics) = compileInPlace(folder)
-            assertEquals("Failed to compile Topluyo Bot v2 template with topluyo-bot.nbl: $diagnostics", 0, status)
-            File(folder, "build/merhaba.app").readBytes()
-        }
-        assertTrue(AppPolicyInspector.requestsNetwork(appBytes, listOf(nblBytes)))
-        NativeNopenRuntime.verify(appBytes, listOf(nblBytes))
-
-        // Execute v2 `kat "topluyo".` + `Topluyo'daki token adı` and `token adı` directly in C11 Runtime!
-        val tokenProbe = """
+    @Test fun installsAndMigratesTopluyoDependenciesThenStrictlyBuildsAndRunsInC11() {
+        val bytes = File(checkNotNull(System.getProperty("nopen.host.topluyo"))).readBytes()
+        val sha = RuntimeLink.digest(bytes)
+        val source = """
             kat "topluyo".
             İlk: >> Topluyo'daki token adı.
             İkinci: >> token adı.
             İlk tut.
             İkinci tut.
         """.trimIndent()
-        val probeApp = withProject(tokenProbe, "", sdk = true) { folder ->
-            val libs = File(folder, "libs").apply { mkdir() }
-            File(libs, "topluyo-bot.nbl").writeBytes(nblBytes)
-            val (status, diagnostics) = compileInPlace(folder)
-            assertEquals("Failed to compile kat probe: $diagnostics", 0, status)
-            File(folder, "build/merhaba.app").readBytes()
-        }
-        val events = Events()
-        NativeNopenRuntime().start(
-            NopenRuntimeBridge.Request(
-                "topluyo-kat-v2",
-                "main.ns",
-                "",
-                bytecode = probeApp,
-                libraries = listOf(nblBytes),
-                allowNetwork = true,
-                netAllowRules = listOf(NetAllowRule("topluyo.com", 443)),
-            ),
-            events,
-        ).use {
-            assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
-            val out = events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
-            assertEquals(listOf("TOPLUYO_BOT_TOKEN", "TOPLUYO_BOT_TOKEN"), out)
+        withProject(source, "", sdk = true) { folder ->
+            val workspace = Workspace("local:topluyo", DraftStore(File(folder, "drafts")), "Topluyo")
+                .apply { availableRoot = LocalNode(folder) }
+            val manager = PackageManager(File(folder, "catalog-cache"), allowInsecureHttpForTest = true)
+            val projectFile = File(folder, ProjectManifest.FILE_NAME)
+            LocalTestServer().route("/topluyo-bot.nbl") { MockHttpResponse(body = bytes) }.start().use { server ->
+                val pkg = CatalogPackage("topluyo-bot", "Topluyo", "2.0.0", "3.5", listOf("os:ag"),
+                    "https://github.com/nopenstudio/topluyo-ns",
+                    "http://127.0.0.1:${server.port}/topluyo-bot.nbl", sha, null, "", null)
+                manager.install(workspace, pkg)
+                val installed = JSONObject(projectFile.readText())
+                assertEquals("libs/topluyo-bot.nbl", installed.getJSONArray("dependencies").getString(0))
+                val info = installed.getJSONObject("packageMetadata").getJSONObject("topluyo-bot")
+                assertEquals(pkg.url, info.getString("url"))
+                assertEquals(sha, info.getString("sha256"))
+
+                val compiler = CanonicalCompiler(folder, { name ->
+                    val file = if (name == "std_native.npm2") File(folder, "Runtime/fixtures/$name") else File(folder, name)
+                    file.inputStream()
+                }, { File(folder, "nopen-sdk").list().orEmpty().toList() })
+                fun buildAndRun() {
+                    val input = buildInputs(workspace)
+                    assertTrue(input.manifest.strict)
+                    val artifact = buildProject(input, compiler::compile)
+                    val events = Events()
+                    NativeNopenRuntime().start(
+                        NopenRuntimeBridge.Request("topluyo-kat-v2", "main.ns", "", bytecode = artifact.bytes,
+                            libraries = artifact.libraries, allowNetwork = true,
+                            netAllowRules = listOf(NetAllowRule("topluyo.com", 443))),
+                        events,
+                    ).use {
+                        assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+                        val out = events.lines.filter { it.kind == ConsoleLine.Kind.OUTPUT }.map { it.text.trim() }
+                        assertEquals(listOf("TOPLUYO_BOT_TOKEN", "TOPLUYO_BOT_TOKEN"), out)
+                    }
+                }
+
+                buildAndRun()
+                val legacy = JSONObject(installed.toString()).apply {
+                    remove("packageMetadata")
+                    put("dependencies", JSONObject().put("topluyo-bot", info.put("not", "Korunacak kayıt")))
+                }
+                projectFile.writeText(legacy.toString())
+                // Builds launched before the project is reopened also normalize their input.
+                assertEquals("libs/topluyo-bot.nbl",
+                    JSONObject(buildInputs(workspace).manifestText).getJSONArray("dependencies").getString(0))
+                buildAndRun()
+                workspace.migratePackageManifest()
+                val migrated = JSONObject(projectFile.readText())
+                assertEquals("libs/topluyo-bot.nbl", migrated.getJSONArray("dependencies").getString(0))
+                assertEquals("Korunacak kayıt", migrated.getJSONObject("packageMetadata")
+                    .getJSONObject("topluyo-bot").getString("not"))
+                assertEquals(sha, manager.installedDependencies(workspace).getValue("topluyo-bot").sha256)
+                buildAndRun()
+                manager.uninstall(workspace, "topluyo-bot")
+                assertEquals(0, JSONObject(projectFile.readText()).getJSONArray("dependencies").length())
+            }
         }
     }
 

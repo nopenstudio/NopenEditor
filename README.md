@@ -4,7 +4,7 @@ Android için resmi **Nopen Editor** (`studio.nopen.editor`) ve **Nopen Runtime*
 
 > **Kodlama Tertibi ve Yapay Zekâ Kılavuzu:** Bu depodaki tüm şablonlar, SDK katalogları ve katkılar [AGENTS.md](AGENTS.md) içindeki **NopenScript v2 Dil Anayasası**'na (küçük harfli gömülü operatörler `oluştur`/`ise`/`değil`/`tekrarla`/`tut`/`sil`/`ile`/`kat`, Büyük harfli Şablon/Nesne adları, küçük harfli boşluklu Türkçe fiiller, eksiksiz Türkçe karakter, alt çizgisiz yüzey, `--katı` modu) uymak zorundadır. CI üzerinde `python3 scripts/ns-style-check.py` çalışır.
 
-## Öne Çıkan Özellikler (`v0.5.0-alpha`)
+## Öne Çıkan Özellikler (`v0.5.1-alpha`)
 
 - **NopenScript v2 (`--katı`) Sözdizimi & Hızlı Tuş Çubuğu:**
   - Tek geçişli, deterministik token tarayıcı ([`NopenSyntax.kt`](app/src/main/java/studio/nopen/editor/editor/NopenSyntax.kt)) ile v2 operatörleri (`kat`, `oluştur`, `Fiil oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `>>`), Büyük harfli Şablon/Nesne adları ve küçük harfli fiiller ayrı semantik rollerle vurgulanır.
@@ -30,6 +30,10 @@ Kurulabilir Android sürümleri [Releases](https://github.com/nopenstudio/NopenE
 Alt panelin tutamacı 48 dp yüksekliğindedir. Hızlı sürüklemede yaklaşık %17, yavaş sürüklemede %28 hareketten sonra panel yayla hedefe oturur. Panel içindeki kaydırma bağımsızdır.
 
 Tamamlanmamış ifadede alt bilgi satırı noktayı bekler. Nokta eklenince tek tarama çalışır. Noktalı ifadeyi tekrar düzenlerken tarama son değişiklikten 10 saniye sonra çalışır. **Çalıştır** ve **Derle** hemen derlemeyi başlatır. Öneriler açık blok, proje sembolleri ve kurulu kitaplıkların indeksinden gelir.
+
+Paket kurulduğunda `dependencies`, projeye göre `.nbl` yollarını içerir. Editör sürüm, kaynak adresi ve SHA-256 bilgilerini aynı dosyanın `packageMetadata` alanında saklar. Eski projeleri açarken kayıtlar dönüştürülür. Salt okunur projelerde dönüşüm derleme kopyasına uygulanır.
+
+Sakin tarama kullanılmayan yerel tanımları karbon griyle gösterir. Şablon kancaları ve kitaplık dışa aktarımları kendi renklerini korur.
 
 ## Derleme ve Doğrulama
 

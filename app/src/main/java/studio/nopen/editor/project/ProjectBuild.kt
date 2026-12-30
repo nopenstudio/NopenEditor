@@ -40,7 +40,7 @@ internal fun buildInputs(
     validationPath: String? = null,
 ): BuildInputs {
     val (manifestText, manifest) = try {
-        sourceSnapshot(ProjectManifest.FILE_NAME).let { it to ProjectManifest.parse(it) }
+        ProjectManifest.normalizedText(sourceSnapshot(ProjectManifest.FILE_NAME)).let { it to ProjectManifest.parse(it) }
     } catch (failure: Exception) {
         throw ProjectCompileError(ProjectManifest.FILE_NAME, 1, failure.message ?: "Manifest geçersiz.")
     }
@@ -61,14 +61,7 @@ internal fun buildInputs(
     val files = children.filter { it.name.endsWith(".ns") }
     if (files.size > RuntimeLink.MAX_LIBRARIES) throw IOException("En fazla 16 kitaplık kaynağı derlenebilir.")
     val libraries = files.associate { file -> file.name to snapshot(listOf(libsPath, file.name).filter(String::isNotEmpty).joinToString("/")) }
-    val nblFiles = children.filter { it.name.endsWith(".nbl", ignoreCase = true) }.sortedBy { it.name }
-    if (nblFiles.size > RuntimeLink.MAX_LIBRARIES) throw IOException("En fazla 16 .nbl paketi yüklenebilir.")
-    var remaining = RuntimeLink.MAX_LIBRARY_BYTES
-    val binaries = nblFiles.associate { file ->
-        val bytes = file.readBinary(minOf(RuntimeLink.MAX_PACKAGE_BYTES, remaining))
-        remaining -= bytes.size
-        file.name to bytes
-    }
+    val binaries = root.libraryBinaries(manifest)
     val validationLibrary = validationPath != null && validationPath != manifest.entry &&
         validationPath.substringBeforeLast('/', "") == libsPath &&
         validationPath.substringAfterLast('/') in libraries
@@ -96,10 +89,7 @@ internal fun compileProject(input: BuildInputs, canonical: ((BuildInputs) -> Can
 internal fun buildProject(input: BuildInputs, canonical: ((BuildInputs) -> CanonicalOutput)? = null): BuiltProject {
     val manifest = input.manifest
     val compiled = compileProject(input, canonical)
-    val libs = combineLibraries(
-        compiled.libraries.values.toList(),
-        input.libraryBinaries.values.toList() + input.root.libraryBytes(manifest.libsDir),
-    )
+    val libs = combineLibraries(compiled.libraries.values.toList(), input.libraryBinaries.values.toList())
     try {
         NativeNopenRuntime.verify(compiled.app, libs)
     } catch (failure: IllegalStateException) {
@@ -162,7 +152,31 @@ internal fun Workspace.artifactLibraries(path: String, bytes: ByteArray): List<B
         if (!generation.matches(Regex("[0-9a-f]{64}"))) throw IOException("Derleme kitaplığı kaydı geçersiz.")
         root.libraryBytes("$group/$generation")
     }
-    return combineLibraries(generated, root.libraryBytes(manifest()?.libsDir ?: "libs"))
+    val manifest = manifest()
+    return combineLibraries(generated, manifest?.let { root.libraryBinaries(it).values.toList() }
+        ?: root.libraryBytes())
+}
+
+private fun WorkspaceNode.libraryBinaries(manifest: ProjectManifest): Map<String, ByteArray> {
+    val files = manifest.dependencyPaths.associateWithTo(linkedMapOf()) { path ->
+        nodeAt(path)?.takeUnless { it.isDirectory }
+            ?: throw ProjectCompileError(ProjectManifest.FILE_NAME, 1, "Bağımlılık bulunamadı: $path")
+    }
+    val directory = nodeAt(manifest.libsDir)
+    directory?.takeIf { it.isDirectory }?.children().orEmpty()
+        .filter { !it.isDirectory && it.name.endsWith(".nbl", ignoreCase = true) }
+        .sortedBy { it.name }
+        .forEach { file ->
+            val path = if (manifest.libsDir == ".") file.name else "${manifest.libsDir}/${file.name}"
+            files.putIfAbsent(path, file)
+        }
+    if (files.size > RuntimeLink.MAX_LIBRARIES) throw IOException("En fazla 16 .nbl paketi yüklenebilir.")
+    var remaining = RuntimeLink.MAX_LIBRARY_BYTES
+    return files.mapValues { (_, file) ->
+        val bytes = file.readBinary(minOf(RuntimeLink.MAX_PACKAGE_BYTES, remaining))
+        remaining -= bytes.size
+        bytes
+    }
 }
 
 private fun combineLibraries(first: List<ByteArray>, second: List<ByteArray>): List<ByteArray> =

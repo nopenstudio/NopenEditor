@@ -164,7 +164,11 @@ internal object CodeCompletion {
         val line = text.subSequence(lineStart, safeCursor)
         val tokens = NopenSyntax.tokenize(line)
         val call = tokens.lastOrNull { token ->
-            token.kind == NopenSyntax.Kind.OPERATOR && line.subSequence(token.start, token.end).toString() in setOf(">>", "ile")
+            when (token.kind) {
+                NopenSyntax.Kind.OPERATOR -> line.subSequence(token.start, token.end).toString() == ">>"
+                NopenSyntax.Kind.KEYWORD -> line.subSequence(token.start, token.end).toString() == "ile"
+                else -> false
+            }
         }
         if (call != null) {
             val phrase = line.subSequence(call.end, line.length)

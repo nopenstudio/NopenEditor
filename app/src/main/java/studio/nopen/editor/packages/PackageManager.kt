@@ -131,12 +131,18 @@ internal class PackageManager(
             manifestNode = projectManifestNode,
             previousRaw = rawProjectManifest,
             mutate = { json ->
-                val deps = json.optJSONObject("dependencies") ?: JSONObject().also { json.put("dependencies", it) }
+                val path = ProjectManifest.dependencyPath(projectManifest.libsDir, id)
+                val paths = json.optJSONArray("dependencies") ?: JSONArray()
+                if ((0 until paths.length()).none { paths.getString(it) == path }) paths.put(path)
+                json.put("dependencies", paths)
+                val deps = json.optJSONObject(ProjectManifest.PACKAGE_METADATA)
+                    ?: JSONObject().also { json.put(ProjectManifest.PACKAGE_METADATA, it) }
                 deps.put(
                     id,
                     JSONObject()
                         .put("version", pkg.version)
                         .put("sha256", expectedSha)
+                        .put("url", pkg.url)
                         .put("policies", JSONArray(combinedPolicies)),
                 )
                 val existingPolicies = mutableListOf<String>()
@@ -190,10 +196,9 @@ internal class PackageManager(
             manifestNode = manifestNode,
             previousRaw = raw,
             mutate = { json ->
-                json.optJSONObject("dependencies")?.let { deps ->
-                    deps.remove(id)
-                    if (deps.length() == 0) json.remove("dependencies")
-                }
+                val path = ProjectManifest.dependencyPath(parsed.libsDir, id)
+                json.put("dependencies", JSONArray(parsed.dependencyPaths.filterNot { it == path }))
+                json.optJSONObject(ProjectManifest.PACKAGE_METADATA)?.remove(id)
                 if (policiesToDrop.isNotEmpty()) {
                     json.optJSONArray("policies")?.let { arr ->
                         val kept = mutableListOf<String>()
@@ -284,6 +289,7 @@ internal class PackageManager(
         mutate: (JSONObject) -> Unit,
     ) {
         val json = JSONObject(previousRaw)
+        ProjectManifest.migrateDependencies(json)
         mutate(json)
         manifestNode.writeText(json.toString(2) + "\n", previousRaw)
     }

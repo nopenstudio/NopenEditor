@@ -61,6 +61,7 @@ import studio.nopen.editor.editor.CompletionIndex
 import studio.nopen.editor.editor.NopenSyntax
 import studio.nopen.editor.editor.ProjectIndexLoader
 import studio.nopen.editor.editor.QuietDiagnostics
+import studio.nopen.editor.editor.UnusedSymbols
 import studio.nopen.editor.editor.SourceSymbols
 import studio.nopen.editor.editor.TextEdit
 import studio.nopen.editor.editor.SdkCatalog
@@ -563,18 +564,24 @@ class MainActivity : ComponentActivity() {
                 val read = workspace.sourceReader(root)
                 val generation = diagnosticGeneration
                 val path = file.path
+                val source = file.text
                 scanning = true
                 diagnosticTask = io.submit {
-                    val failure = runCatching {
+                    val scan = runCatching {
                         val input = buildInputs(root, workspace.external, read, path)
                         val canonical = if (CanonicalCompilerCalls.available) CanonicalCompiler(applicationContext) else null
                         compileProject(input, canonical?.let { it::compile })
-                    }.exceptionOrNull()
+                        val librarySource = path != input.manifest.entry &&
+                            path.substringBeforeLast('/', "") == input.manifest.libsDir.takeUnless { it == "." }.orEmpty()
+                        val aliases = runCatching { input.mobileTable().aliases.keys }.getOrDefault(emptySet())
+                        UnusedSymbols.find(source, librarySource, aliases)
+                    }
                     main.post {
                         if (isDestroyed || active !== workspace || currentFile !== file ||
                             diagnosticGeneration != generation) return@post
                         scanning = false
-                        sourceError = failure?.let {
+                        scan.getOrNull()?.let(editor::showUnusedSymbols)
+                        sourceError = scan.exceptionOrNull()?.let {
                             it as? ProjectCompileError ?: ProjectCompileError(path, 1, it.localizedMessage ?: "Tarama tamamlanamadı.")
                         }
                         renderDiagnosticStatus()
@@ -853,6 +860,7 @@ class MainActivity : ComponentActivity() {
         }
         val entry = if (workspace.availableRoot != null) {
             try {
+                runCatching { workspace.migratePackageManifest() }
                 val manifest = workspace.manifest()
                 if (manifest != null) workspace.displayName = manifest.name
                 manifest?.entry ?: "src/main.ns"

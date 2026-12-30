@@ -110,6 +110,19 @@ internal class Workspace(
         }
     }
 
+    fun migratePackageManifest() {
+        if (ProjectManifest.FILE_NAME in draftPaths || tabs[ProjectManifest.FILE_NAME]?.dirty == true) return
+        val node = availableRoot?.child(ProjectManifest.FILE_NAME) ?: return
+        if (!node.writable || node.isDirectory) return
+        val raw = node.readText()
+        val normalized = ProjectManifest.normalizedText(raw)
+        if (normalized != raw) {
+            ProjectManifest.parse(normalized)
+            node.writeText(normalized, raw)
+            if (ProjectManifest.FILE_NAME in tabs) open(ProjectManifest.FILE_NAME, refreshClean = true)
+        }
+    }
+
     fun manifest(): ProjectManifest? = if (root.child(ProjectManifest.FILE_NAME) == null) null
         else ProjectManifest.parse(sourceSnapshot(ProjectManifest.FILE_NAME))
 
