@@ -8,6 +8,15 @@ import studio.nopen.editor.editor.NopenSyntax
 import studio.nopen.editor.editor.NopenSyntax.Kind
 
 class NopenSyntaxTest {
+    @Test fun stringsAreOrangeAndMastarReferencesUseTheVerbColor() {
+        val source = """Yazı: "Sıcak". Değer: çalışmak. Sonuç: yaz'mak. Özet: Durum'daki çalış’mak. Ek: yeniden bağlan-mak."""
+        val tokens = NopenSyntax.tokenize(source, extraSymbols = setOf("çalış", "yeniden bağlan"))
+        assertEquals(0xFFFB923C.toInt(), NopenSyntax.colorFor(Kind.STRING))
+        assertEquals(0xFF5EEAD4.toInt(), NopenSyntax.colorFor(Kind.CALL_TARGET))
+        val verbs = tokens.filter { it.kind == Kind.CALL_TARGET }.map { source.substring(it.start, it.end) }
+        for (word in listOf("çalışmak", "yaz'mak", "çalış’mak", "bağlan-mak")) assertTrue(word, word in verbs)
+    }
+
     @Test fun highlightsNopenScriptV2OperatorsTemplatesAndLowercaseVerbs() {
         val source = """
             // Topluyo bot v2

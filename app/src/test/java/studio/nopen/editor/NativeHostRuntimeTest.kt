@@ -911,6 +911,28 @@ class NativeHostRuntimeTest {
                     .getJSONObject("topluyo-bot").getString("not"))
                 assertEquals(sha, manager.installedDependencies(workspace).getValue("topluyo-bot").sha256)
                 buildAndRun()
+
+                val template = api35Examples.single { it.name == "Topluyo Bot" }.source
+                assertTrue(template.lineSequence().elementAt(12).contains("Olay: adım."))
+                assertTrue(template.lineSequence().elementAt(12).contains("(aktif mi) = 1"))
+                File(folder, "main.ns").writeText(template)
+                val templateInput = buildInputs(workspace)
+                assertTrue(templateInput.manifest.strict)
+                buildProject(templateInput, compiler::compile)
+
+                // A blank credential exercises adım and aktif mi without contacting Topluyo.
+                File(folder, "main.ns").writeText(template.replace("TOPLUYO BOT ANAHTARI", ""))
+                val offline = buildProject(buildInputs(workspace), compiler::compile)
+                val events = Events()
+                NativeNopenRuntime().start(
+                    NopenRuntimeBridge.Request("topluyo-bare-template", "main.ns", "", bytecode = offline.bytes,
+                        libraries = offline.libraries, allowNetwork = true,
+                        netAllowRules = listOf(NetAllowRule("127.0.0.1", server.port))),
+                    events,
+                ).use {
+                    assertEquals(events.lines.toString(), Phase.COMPLETED, events.done.poll(5, TimeUnit.SECONDS))
+                }
+
                 manager.uninstall(workspace, "topluyo-bot")
                 assertEquals(0, JSONObject(projectFile.readText()).getJSONArray("dependencies").length())
             }

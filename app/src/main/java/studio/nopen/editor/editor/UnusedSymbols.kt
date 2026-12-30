@@ -13,7 +13,7 @@ internal object UnusedSymbols {
         "başla", "kapat", "tetikle", "odaklan", "odak kaybet", "güncelle",
     ).mapTo(hashSetOf(), ::canonicalName)
 
-    private data class Symbol(val name: List<String>, val scope: Int, val range: IntRange)
+    private data class Symbol(val name: List<String>, val scope: Int, val range: IntRange, val isVerb: Boolean)
 
     fun find(text: String, librarySource: Boolean = false, aliases: Set<String> = emptySet()): List<IntRange> {
         val tokens = NopenSyntax.tokenize(text, aliases)
@@ -49,14 +49,15 @@ internal object UnusedSymbols {
                     val range = from until from + raw.length
                     writes.add(range)
                     val name = words.findAll(raw).map { canonicalName(it.value) }.toList()
-                    val callback = scope != 0 && explicit?.groupValues?.get(1) == "Fiil" &&
+                    val isVerb = explicit?.groupValues?.get(1) == "Fiil"
+                    val callback = scope != 0 && isVerb &&
                         name.joinToString(" ") in hooks
                     if (!callback && !(librarySource && scope == 0)) {
                         val existing = if (explicit == null) {
                             generateSequence(scope) { parents[it].takeIf { parent -> parent >= 0 } }
                                 .firstOrNull { (it to name) in symbols }
                         } else null
-                        if (existing == null) symbols.putIfAbsent(scope to name, Symbol(name, scope, range))
+                        if (existing == null) symbols.putIfAbsent(scope to name, Symbol(name, scope, range, isVerb))
                     }
                 }
             }
@@ -75,23 +76,35 @@ internal object UnusedSymbols {
             while (write < writes.size && writes[write].last < token.start) write++
             if (write < writes.size && token.start in writes[write]) continue
             val first = text.substring(token.start, token.end)
-            if (!words.matches(first)) continue
-            val candidates = byFirst[canonicalName(first)].orEmpty().filter { candidate ->
-                candidate.name.indices.all { wordIndex ->
-                    val word = tokens.getOrNull(index + wordIndex) ?: return@all false
-                    (wordIndex == 0 || text.substring(tokens[index + wordIndex - 1].end, word.start)
-                        .all { it == ' ' || it == '\t' }) &&
-                        canonicalName(text.substring(word.start, word.end)) == candidate.name[wordIndex]
-                }
-            }
-            val last = candidates.maxOfOrNull { it.name.size } ?: continue
-            val matches = candidates.filter { it.name.size == last }
+            val firstBase = NopenSyntax.mastarBase(first)
+            if (!words.matches(first) && firstBase == null) continue
             val prior = tokens.getOrNull(index - 1)?.let { text.substring(it.start, it.end) }.orEmpty()
-            if (prior.startsWith("'") || prior.startsWith("’")) {
+            val qualified = prior.startsWith("'") || prior.startsWith("’")
+            val ancestry = generateSequence(scopes[index]) { parents[it].takeIf { parent -> parent >= 0 } }.toList()
+            fun candidates(prefix: String, mastar: Boolean) = byFirst[canonicalName(prefix)].orEmpty().filter { candidate ->
+                (qualified || candidate.scope in ancestry) && (!mastar || candidate.isVerb) &&
+                    candidate.name.indices.all { wordIndex ->
+                        val word = tokens.getOrNull(index + wordIndex) ?: return@all false
+                        if (wordIndex > 0 && !text.substring(tokens[index + wordIndex - 1].end, word.start)
+                                .all { it == ' ' || it == '\t' }) return@all false
+                        val raw = text.substring(word.start, word.end)
+                        val name = if (mastar && wordIndex == candidate.name.lastIndex) {
+                            NopenSyntax.mastarBase(raw) ?: return@all false
+                        } else raw
+                        canonicalName(name) == candidate.name[wordIndex]
+                    }
+            }
+            val exact = candidates(first, mastar = false)
+            val references = candidates(first, mastar = true) +
+                firstBase?.let { candidates(it, mastar = true) }.orEmpty()
+            val longest = (exact + references).maxOfOrNull { it.name.size } ?: continue
+            val matches = exact.filter { it.name.size == longest }.ifEmpty {
+                references.filter { it.name.size == longest }
+            }
+            if (qualified) {
                 // A qualified receiver can reach fields and methods outside the lexical block.
                 used.addAll(matches)
             } else {
-                val ancestry = generateSequence(scopes[index]) { parents[it].takeIf { parent -> parent >= 0 } }
                 ancestry.firstNotNullOfOrNull { owner -> matches.firstOrNull { it.scope == owner } }?.let(used::add)
             }
         }

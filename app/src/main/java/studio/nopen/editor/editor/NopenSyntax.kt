@@ -6,6 +6,7 @@ internal object NopenSyntax {
     enum class Kind {
         KEYWORD,
         STRING,
+        CHARACTER,
         CALL_TARGET,
         NUMBER,
         OPERATOR,
@@ -27,7 +28,8 @@ internal object NopenSyntax {
         Kind.OBJECT -> 0xFF7DD3FC.toInt()
         Kind.CALL_TARGET -> 0xFF5EEAD4.toInt()
         Kind.TYPE -> 0xFFC084FC.toInt()
-        Kind.STRING -> 0xFF86EFAC.toInt()
+        Kind.STRING -> 0xFFFB923C.toInt()
+        Kind.CHARACTER -> 0xFF86EFAC.toInt()
         Kind.NUMBER -> 0xFFC4B5FD.toInt()
         Kind.COMMENT -> 0xFF9E9EA6.toInt()
         Kind.DELIMITER, Kind.VARIABLE -> null
@@ -52,7 +54,7 @@ internal object NopenSyntax {
     // Ordered longest-first for deterministic single-pass matching.
     private val apostropheSuffixes = listOf(
         "ndaki", "ndeki", "daki", "deki", "taki", "teki",
-        "ndan", "nden", "dan", "den", "tan", "ten",
+        "ndan", "nden", "mak", "mek", "dan", "den", "tan", "ten",
         "nın", "nin", "nun", "nün",
         "ın", "in", "un", "ün",
         "ya", "ye", "yı", "yi", "yu", "yü",
@@ -215,7 +217,7 @@ internal object NopenSyntax {
             if (ch == '\'' && i + 2 < len) {
                 val end = if (text[i + 1] == '\\') i + 3 else i + 2
                 if (end < len && text[end] == '\'') {
-                    add(Token(i, end + 1, Kind.STRING))
+                    add(Token(i, end + 1, Kind.CHARACTER))
                     i = end + 1
                     continue
                 }
@@ -243,11 +245,24 @@ internal object NopenSyntax {
                 val word = text.subSequence(start, i).toString()
 
                 // Look ahead for attached Turkish apostrophe suffix (e.g. HTTP'deki, Bot'un, bu'daki)
-                val suffixEnd = if (i < len && (text[i] == '\'' || text[i] == '’')) matchApostropheSuffix(text, i) else -1
+                val suffixEnd = when (text.getOrNull(i)) {
+                    '\'', '’' -> matchApostropheSuffix(text, i)
+                    '-' -> (i + 4).takeIf { end ->
+                        end <= len && text.subSequence(i + 1, end).toString() in mastarSuffixes &&
+                            (end == len || !isIdentPart(text[end]))
+                    } ?: -1
+                    else -> -1
+                }
                 val hasSuffix = suffixEnd > i
                 val suffixBody = if (hasSuffix) text.subSequence(i + 1, suffixEnd).toString() else ""
                 val hasLocativeSuffix = hasSuffix && suffixBody in locativeSuffixes
                 val startsLower = word[0].isLowerCase()
+                val knownVerb = word in builtinVerbs || word in extraLowerVerbs
+                val explicitMastar = startsLower && suffixBody in mastarSuffixes &&
+                    mastarBase(word + suffixBody) == word
+                val implicitMastar = !hasSuffix && startsLower && !knownVerb &&
+                    mastarBase(word)?.let { it in builtinVerbs || it in extraLowerVerbs } == true
+                val colorAsMastar = explicitMastar || implicitMastar
 
                 val isBareVerbDecl = inBareVerbName || (prevWasFiil && prevWasOlustur && startsLower)
 
@@ -260,13 +275,12 @@ internal object NopenSyntax {
                     hasLocativeSuffix -> if (ch.isUpperCase()) Kind.OBJECT else Kind.VARIABLE
                     !hasSuffix && word in dataTypes && !followedByDeclaration(text, i) -> Kind.TYPE
                     ch.isUpperCase() -> Kind.OBJECT
-                    !hasSuffix && word in builtinVerbs -> Kind.CALL_TARGET
+                    colorAsMastar || (!hasSuffix && knownVerb) -> Kind.CALL_TARGET
                     expectCallTarget || afterLocative -> if (startsLower) Kind.CALL_TARGET else Kind.VARIABLE
-                    !hasSuffix && startsLower && extraLowerVerbs.isNotEmpty() && word in extraLowerVerbs -> Kind.CALL_TARGET
                     else -> Kind.VARIABLE
                 }
 
-                add(Token(start, i, kind))
+                add(Token(start, if (explicitMastar) suffixEnd else i, kind))
 
                 when {
                     isBareVerbDecl -> {
@@ -316,9 +330,9 @@ internal object NopenSyntax {
                     }
                 }
 
-                // Emit attached apostrophe suffix as OPERATOR and arm afterLocative for 'daki/'deki/'taki/'teki
+                // Keep valid mastar suffixes inside the verb token; locatives remain separate.
                 if (hasSuffix) {
-                    add(Token(i, suffixEnd, Kind.OPERATOR))
+                    if (!explicitMastar) add(Token(i, suffixEnd, Kind.OPERATOR))
                     afterLocative = hasLocativeSuffix
                     i = suffixEnd
                 }
@@ -382,6 +396,17 @@ internal object NopenSyntax {
             i++
         }
         return null
+    }
+
+    private val mastarSuffixes = setOf("mak", "mek")
+
+    fun mastarBase(word: String): String? {
+        val suffix = word.takeLast(3)
+        if (word.length <= 3 || suffix !in mastarSuffixes) return null
+        val base = word.dropLast(3).trimEnd('\'', '’', '-')
+        val vowel = canonicalName(base).lastOrNull { it in "aıoueiöü" } ?: return null
+        val expected = if (vowel in "aıou") "mak" else "mek"
+        return base.takeIf { suffix == expected }
     }
 
     private fun matchApostropheSuffix(text: CharSequence, aposIndex: Int): Int {

@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -138,6 +139,9 @@ class MainActivity : ComponentActivity() {
     private val sourceUpdates = linkedMapOf<String, String>()
     private val indexAfterTyping = Runnable { indexEditedSources() }
     private val quietDiagnostics = QuietDiagnostics()
+    private val editorPreferences by lazy { getSharedPreferences("editor", MODE_PRIVATE) }
+    private var displayedFile: OpenFile? = null
+    private var fullDiagnostics = false
     private val diagnosticTick = Runnable { tickDiagnostics() }
     private var diagnosticGeneration = 0L
     private var diagnosticTask: Future<*>? = null
@@ -183,6 +187,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        quietDiagnostics.delaySeconds = editorPreferences.getInt("scan_delay_seconds", QuietDiagnostics.DEFAULT_DELAY_SECONDS)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
@@ -475,7 +480,13 @@ class MainActivity : ComponentActivity() {
         if (changed != file.dirty) renderTabs()
     }
 
-    private fun reloadIndex(workspace: Workspace) {
+    private fun reloadIndex(workspace: Workspace) = reloadIndex(workspace, scanAfterIndex = false)
+
+    private fun reloadIndex(workspace: Workspace, scanAfterIndex: Boolean) {
+        if (scanAfterIndex && editorScreen.isVisible && currentFile?.path?.endsWith(".ns", ignoreCase = true) == true) {
+            cancelDiagnostics()
+            quietDiagnostics.awaitIndex()
+        }
         val switched = indexedWorkspace !== workspace
         if (switched) {
             indexedWorkspace = workspace
@@ -498,7 +509,9 @@ class MainActivity : ComponentActivity() {
                 result.getOrNull()?.let {
                     projectIndex = it.completions
                     editor.setExtraSymbols(it.semanticNames)
-                    currentFile?.takeIf { file -> file.path.endsWith(".ns", ignoreCase = true) }?.let(::enqueueSourceIndex)
+                }
+                currentFile?.takeIf { it.path.endsWith(".ns", ignoreCase = true) }?.let {
+                    enqueueSourceIndex(it, immediate = true)
                 }
                 renderDiagnosticStatus()
                 updateCompletions()
@@ -506,10 +519,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun enqueueSourceIndex(file: OpenFile) {
+    private fun enqueueSourceIndex(file: OpenFile, immediate: Boolean = false) {
         sourceUpdates[file.path] = file.text
         main.removeCallbacks(indexAfterTyping)
-        main.postDelayed(indexAfterTyping, 180L)
+        main.postDelayed(indexAfterTyping, if (immediate) 0L else 180L)
     }
 
     private fun indexEditedSources() {
@@ -524,6 +537,13 @@ class MainActivity : ComponentActivity() {
                 for ((path, model) in models) {
                     if (workspace.tabs[path]?.text?.let { it != updates[path] } != true) {
                         projectIndex.replaceSource(path, model)
+                    }
+                }
+                currentFile?.takeIf { updates[it.path] == it.text }?.let { file ->
+                    editor.setLocalVerbs(models.getValue(file.path).verbNames())
+                    if (!indexing) {
+                        quietDiagnostics.indexed(file.text, editor.cursor, SystemClock.uptimeMillis())
+                        if ((quietDiagnostics.state as? QuietDiagnostics.State.Scheduled)?.full == true) tickDiagnostics()
                     }
                 }
                 updateCompletions()
@@ -550,21 +570,24 @@ class MainActivity : ComponentActivity() {
         diagnosticTask?.cancel(false)
         diagnosticTask = null
         sourceError = null
+        fullDiagnostics = false
         scanning = false
     }
 
     private fun tickDiagnostics() {
         val now = SystemClock.uptimeMillis()
+        val full = (quietDiagnostics.state as? QuietDiagnostics.State.Scheduled)?.full == true
         if (quietDiagnostics.takeDue(now)) {
             val workspace = active
             val file = currentFile
             val root = workspace?.availableRoot
             if (workspace != null && root != null && file != null && !building && editorScreen.isVisible &&
-                !QuietDiagnostics.lineAt(file.text, editor.cursor).incomplete) {
+                (full || !QuietDiagnostics.lineAt(file.text, editor.cursor).incomplete)) {
                 val read = workspace.sourceReader(root)
                 val generation = diagnosticGeneration
                 val path = file.path
                 val source = file.text
+                fullDiagnostics = full
                 scanning = true
                 diagnosticTask = io.submit {
                     val snapshot = runCatching { buildInputs(root, workspace.external, read, path) }
@@ -598,17 +621,17 @@ class MainActivity : ComponentActivity() {
 
     private fun renderDiagnosticStatus() {
         if (!::statusLine.isInitialized || !::editor.isInitialized) return
-        val file = currentFile?.takeIf { it.path.endsWith(".ns", ignoreCase = true) && editor.writable }
+        val file = currentFile?.takeIf { it.path.endsWith(".ns", ignoreCase = true) }
         val activeLine = file?.let { QuietDiagnostics.lineAt(it.text, editor.cursor) }
         val scheduled = quietDiagnostics.state as? QuietDiagnostics.State.Scheduled
         val waiting = quietDiagnostics.state as? QuietDiagnostics.State.Waiting
-        val displayedError = sourceError?.takeIf { file != null }?.takeUnless { activeLine?.incomplete == true || quietDiagnostics.pending || scanning }
+        val displayedError = sourceError?.takeIf { file != null }?.takeUnless { (!fullDiagnostics && activeLine?.incomplete == true) || quietDiagnostics.pending || scanning }
         val fileError = displayedError?.takeIf { it.path == file?.path }
         editor.showDiagnostic(fileError?.line)
         statusLine.text = when {
             file == null && indexing -> "Ortam hazırlanıyor · kütüphaneler indeksleniyor…"
             file == null -> ""
-            activeLine?.incomplete == true -> "Satır ${activeLine.number} · Nokta bekleniyor"
+            !fullDiagnostics && activeLine?.incomplete == true -> "Satır ${activeLine.number} · Nokta bekleniyor"
             waiting != null && activeLine?.number == waiting.line -> "Satır ${waiting.line} · Nokta bekleniyor"
             scheduled != null -> {
                 val seconds = ((scheduled.dueAt - SystemClock.uptimeMillis() + 999) / 1000).coerceAtLeast(1)
@@ -670,9 +693,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshEditor() {
-        cancelDiagnostics()
         val workspace = active
         val file = currentFile
+        val switchedFile = displayedFile !== file
+        if (switchedFile) {
+            displayedFile = file
+            cancelDiagnostics()
+            editor.showUnusedSymbols(emptyList())
+            editor.setLocalVerbs(emptySet())
+            if (file?.path?.endsWith(".ns", ignoreCase = true) == true) quietDiagnostics.awaitIndex()
+        }
         workspaceTitle.text = runCatching { workspace?.manifest()?.name }.getOrNull() ?: workspace?.displayName.orEmpty()
         editor.show(file?.text.orEmpty(), file?.selection ?: Selection(), file?.editable == true &&
             (workspace?.accessError == null || file.dirty))
@@ -688,7 +718,7 @@ class MainActivity : ComponentActivity() {
         }.getOrDefault(emptySet()) else emptySet()
         editor.setAliases(aliases)
         if (indexedWorkspace !== workspace && workspace != null) reloadIndex(workspace)
-        if (file?.path?.endsWith(".ns", ignoreCase = true) == true) enqueueSourceIndex(file)
+        if (file?.path?.endsWith(".ns", ignoreCase = true) == true) enqueueSourceIndex(file, immediate = switchedFile)
         renderDiagnosticStatus()
         quickKeys.visibility = if (file != null) View.VISIBLE else View.GONE
         updateCompletions()
@@ -1018,7 +1048,34 @@ class MainActivity : ComponentActivity() {
         val compiler = if (CanonicalCompilerCalls.available) "Kanonik NopenScript v2 derleyicisi · NopenOS API 4.0" else "Mobil Kotlin derleyicisi · Sınırlı kapsam"
         val catalogInfo = "Paket kataloğu: ${catalogState.catalogUrl}"
         val text = listOfNotNull(getString(R.string.app_version, version), compiler, catalogInfo, lastWarning, projectWarning).distinct().joinToString("\n\n")
-        AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text)
+        val scanSettings = column().apply {
+            setPadding(dp(20), dp(12), dp(20), 0)
+            val delayLabel = label("", 14f, Palette.muted)
+            fun describeDelay(seconds: Int) = if (seconds == 0) {
+                "Tarama gecikmesi · Her yeni değişiklikte"
+            } else {
+                "Tarama gecikmesi · $seconds saniye"
+            }
+            delayLabel.text = describeDelay(quietDiagnostics.delaySeconds)
+            addView(delayLabel)
+            addView(SeekBar(this@MainActivity).apply {
+                max = QuietDiagnostics.MAX_DELAY_SECONDS
+                progress = quietDiagnostics.delaySeconds
+                contentDescription = "Tarama gecikmesi, 0 ile 10 saniye arası"
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, seconds: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        quietDiagnostics.delaySeconds = seconds
+                        editorPreferences.edit { putInt("scan_delay_seconds", seconds) }
+                        delayLabel.text = describeDelay(seconds)
+                    }
+
+                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar) = Unit
+                })
+            })
+        }
+        AlertDialog.Builder(this).setTitle("Ayarlar").setMessage(text).setView(scanSettings)
             .setPositiveButton("Kapat", null)
             .setNegativeButton("Katalog Adresi") { _, _ -> editCatalogUrl() }
             .apply {
@@ -1114,7 +1171,7 @@ class MainActivity : ComponentActivity() {
                     onSuccess = { installed ->
                         safely { store.persist(workspaces.values, active) }
                         if (active === workspace) {
-                            reloadIndex(workspace)
+                            reloadIndex(workspace, scanAfterIndex = true)
                             updateCompletions()
                         }
                         drawer.updateCatalog(catalogState.copy(statusMessage = null))
@@ -1155,7 +1212,7 @@ class MainActivity : ComponentActivity() {
                     onSuccess = {
                         safely { store.persist(workspaces.values, active) }
                         if (active === workspace) {
-                            reloadIndex(workspace)
+                            reloadIndex(workspace, scanAfterIndex = true)
                             updateCompletions()
                         }
                         drawer.updateCatalog(catalogState)
@@ -1173,6 +1230,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showProjectCenter() {
+        displayedFile = null
         cancelDiagnostics()
         leaveCurrent()
         safely { store.persist(workspaces.values, active) }

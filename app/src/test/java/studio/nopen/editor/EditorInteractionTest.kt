@@ -39,20 +39,55 @@ class EditorInteractionTest {
         assertTrue(QuietDiagnostics.lineAt("Harf: '.'", 8).incomplete)
     }
 
-    @Test fun editOfCompletedLineResetsTenSecondCountdownAndManualRunCancelsIt() {
+    @Test fun editOfCompletedLineResetsFiveSecondCountdownAndManualRunCancelsIt() {
         val validator = QuietDiagnostics()
         validator.edited("\nDeğer: 1.", 8, 9, 500)
-        assertEquals(QuietDiagnostics.State.Scheduled(2, 10_500), validator.state)
-        validator.edited("\nDeğer: 2.", 8, 9, 9_999)
-        assertEquals(QuietDiagnostics.State.Scheduled(2, 19_999), validator.state)
-        assertFalse(validator.takeDue(19_998))
-        assertTrue(validator.takeDue(19_999))
-        assertFalse(validator.takeDue(20_000))
+        assertEquals(QuietDiagnostics.State.Scheduled(2, 5_500), validator.state)
+        validator.edited("\nDeğer: 2.", 8, 9, 4_999)
+        assertEquals(QuietDiagnostics.State.Scheduled(2, 9_999), validator.state)
+        assertFalse(validator.takeDue(9_998))
+        assertTrue(validator.takeDue(9_999))
+        assertFalse(validator.takeDue(10_000))
         validator.edited("Değer: 3.", 7, 8, 25_000)
         assertTrue(validator.pending)
         validator.clear() // The manual build starts immediately after cancellation.
         assertFalse(validator.pending)
         assertFalse(validator.takeDue(35_000))
+    }
+
+    @Test fun openingAndPackageReindexScheduleOneImmediateFullScan() {
+        val validator = QuietDiagnostics()
+        val unfinished = "Değer: 1"
+        for (now in listOf(20L, 200L)) {
+            validator.awaitIndex()
+            assertFalse(validator.takeDue(now))
+            validator.indexed(unfinished, unfinished.length, now)
+            assertEquals(QuietDiagnostics.State.Scheduled(1, now, full = true), validator.state)
+            assertTrue(validator.takeDue(now))
+            validator.indexed(unfinished, unfinished.length, now)
+            assertFalse(validator.takeDue(now))
+        }
+        validator.awaitIndex()
+        validator.clear()
+        validator.indexed(unfinished, unfinished.length, 500)
+        assertFalse(validator.takeDue(500))
+    }
+
+    @Test fun configurableDelayCoversImmediateToTenSecondsAndKeepsThePeriodGuard() {
+        val validator = QuietDiagnostics()
+        assertEquals(5, validator.delaySeconds)
+        for (delay in listOf(0, 3, 10)) {
+            validator.delaySeconds = delay
+            validator.edited("Değer: 1.", 7, 8, 10_000)
+            val due = 10_000L + delay * 1_000
+            assertFalse(validator.takeDue(due - 1))
+            assertTrue(validator.takeDue(due))
+            assertFalse(validator.takeDue(due + 1))
+        }
+        validator.delaySeconds = 0
+        validator.edited("Değer: 1", 7, 8, 30_000)
+        assertEquals(QuietDiagnostics.State.Waiting(1), validator.state)
+        assertFalse(validator.takeDue(30_000))
     }
 
     @Test fun bracesBlankAndCommentLinesDoNotWaitForPeriod() {
