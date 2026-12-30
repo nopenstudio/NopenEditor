@@ -17,5 +17,13 @@ fi
 "$cmake_bin" -S shared/src/main/cpp -B "$build" -DCMAKE_BUILD_TYPE=Release "${generator[@]}"
 "$cmake_bin" --build "$build" --target nopen_jni --parallel 2
 cp app/build/canonical/publish/linux-x64/libnopen_compiler.so "$build/"
-NOPEN_HOST_RUNTIME="$build" NOPEN_HOST_DOTNET="$dotnet_bin" NOPEN_HOST_CLI="$cli" \
+topluyo="$build/topluyo-bot-2.0.0.nbl"
+if [[ ! -f "$topluyo" ]]; then
+    curl -fsSL --retry 3 -o "$topluyo.download" \
+        https://github.com/nopenstudio/topluyo-ns/releases/download/v2.0.0/topluyo-bot.nbl
+    mv "$topluyo.download" "$topluyo"
+fi
+printf '%s  %s\n' '4f93b0235da04b897204f01e5418e8881c4fcc32892c8887318b9fa83eb288dc' "$topluyo" | sha256sum -c
+NOPEN_HOST_RUNTIME="$build" NOPEN_HOST_DOTNET="$dotnet_bin" NOPEN_HOST_CLI="$cli" NOPEN_HOST_TOPLUYO="$topluyo" \
     ./gradlew "$@" :app:testDebugUnitTest --tests '*NativeHostRuntimeTest'
+printf 'TOPLUYO_DEPENDENCIES_E2E PASS install/migrate/strict-compile/C11-run\n'

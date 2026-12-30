@@ -34,6 +34,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     private val highlight = Runnable { highlightNow() }
     var onCursorChanged: (() -> Unit)? = null
     private var errorLine: Int? = null
+    private var hasUnusedMarkers = false
     private var loading = false
     private var replaying = false
     private var removed = ""
@@ -49,7 +50,10 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         addView(textField, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         textField.onSelectionMoved = {
             gutter.invalidate()
-            if (!loading && !replaying) onCursorChanged?.invoke()
+            if (!loading && !replaying) {
+                onCursorChanged?.invoke()
+                if (hasUnusedMarkers) scheduleHighlight()
+            }
         }
         textField.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
@@ -116,6 +120,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         this.writable = writable
         loading = true
         errorLine = null
+        hasUnusedMarkers = false
         textField.keyListener = null
         textField.setTextIsSelectable(!writable)
         textField.keyListener = if (writable) configuredKeyListener else null
@@ -174,6 +179,16 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     fun showDiagnostic(line: Int?) {
         if (errorLine == line) return
         errorLine = line
+        highlightNow()
+    }
+
+    fun showUnusedSymbols(ranges: List<IntRange>) {
+        val text = textField.text
+        text.getSpans(0, text.length, UnusedMarker::class.java).forEach(text::removeSpan)
+        for (range in ranges) {
+            text.setSpan(UnusedMarker(), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        hasUnusedMarkers = ranges.isNotEmpty()
         highlightNow()
     }
 
@@ -259,11 +274,17 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         while (from > 0 && text[from - 1] != '\n') from--
         val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
         if (until <= from) return
+        val unfinished = if (hasUnusedMarkers) UnusedSymbols.unfinishedLine(text.toString(), cursor) else null
+        val dimmed = if (hasUnusedMarkers) text.getSpans(from, until, UnusedMarker::class.java)
+            .map { text.getSpanStart(it) until text.getSpanEnd(it) }
+            .filter { UnusedSymbols.canDim(it, unfinished) } else emptyList()
         for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols)) {
-            val color = NopenSyntax.colorFor(token.kind) ?: continue
             val start = from + token.start
             val end = from + token.end
             if (diagnostic != null && start in diagnostic) continue
+            val color = if (dimmed.any { start in it } && token.kind != NopenSyntax.Kind.DELIMITER) {
+                NopenSyntax.unusedColor
+            } else NopenSyntax.colorFor(token.kind) ?: continue
             text.setSpan(SyntaxColor(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (token.kind == NopenSyntax.Kind.COMMENT) {
                 text.setSpan(SyntaxItalic(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -271,6 +292,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         }
     }
 
+    private class UnusedMarker
     private class DiagnosticColor : ForegroundColorSpan(NopenSyntax.errorColor)
     private class DiagnosticUnderline : UnderlineSpan()
 

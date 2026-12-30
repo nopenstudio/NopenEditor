@@ -18,10 +18,12 @@ internal object NopenSyntax {
 
     val textColor = 0xFFD4D4D8.toInt()
     val backgroundColor = 0xFF0B0B0D.toInt()
+    val unusedColor = 0xFF68707D.toInt()
     val errorColor = 0xFFFB7185.toInt()
 
     fun colorFor(kind: Kind): Int? = when (kind) {
-        Kind.KEYWORD, Kind.OPERATOR -> 0xFFFF6B9D.toInt()
+        Kind.KEYWORD -> 0xFFF472B6.toInt()
+        Kind.OPERATOR -> 0xFFE4E4E7.toInt()
         Kind.OBJECT -> 0xFF7DD3FC.toInt()
         Kind.CALL_TARGET -> 0xFF5EEAD4.toInt()
         Kind.TYPE -> 0xFFC084FC.toInt()
@@ -252,7 +254,7 @@ internal object NopenSyntax {
                 val kind = when {
                     inVerbHeader || isBareVerbDecl -> Kind.CALL_TARGET
                     inDeclHeader -> Kind.OBJECT
-                    word == "ile" -> Kind.OPERATOR
+                    word == "ile" -> Kind.KEYWORD
                     word in keywords || (aliases.isNotEmpty() && canonicalName(word) in aliases) -> Kind.KEYWORD
                     word in constants -> Kind.NUMBER
                     hasLocativeSuffix -> if (ch.isUpperCase()) Kind.OBJECT else Kind.VARIABLE

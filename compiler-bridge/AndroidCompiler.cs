@@ -68,7 +68,7 @@ internal static partial class ProjectCli
                 !IsWithinRoot(realNbl, projectDir, allowEqual: false))
                 throw new InvalidOperationException($"Library package '{nblFile}' resolves outside project directory.");
             var catalog = PackageCatalog.ReadLibrary(realNbl);
-            libOutputs.Add(realNbl);
+            if (!libOutputs.Contains(realNbl, StringComparer.Ordinal)) libOutputs.Add(realNbl);
             foreach (var exportName in catalog.Exports.Keys.OrderBy(k => k, StringComparer.Ordinal))
                 entryImports.Add(new ImportSelection(1, $"{catalog.Module}.{exportName}", catalog.Module, exportName));
         }

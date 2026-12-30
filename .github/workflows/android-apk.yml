@@ -75,7 +75,7 @@ jobs:
           from pathlib import Path
           from xml.etree import ElementTree
           count = 0
-          for name in ("EditorInteractionTest", "NopenSyntaxTest"):
+          for name in ("EditorInteractionTest", "NopenSyntaxTest", "UnusedSymbolsTest"):
               report = Path(f"app/build/test-results/testDebugUnitTest/TEST-studio.nopen.editor.{name}.xml")
               tests = ElementTree.parse(report).findall("testcase")
               assert tests, f"{name}: no tests"
@@ -132,6 +132,8 @@ jobs:
           - \`Kütüphaneler\` (\`.nbl\` paket yöneticisi — \`topluyo-bot\` 2.0.0 SHA-256 doğrulamalı) ve v2 şablonları
           - Yay animasyonlu alt panel, nokta ve 10 saniyelik duraklamaya bağlı tanı, bağlama duyarlı öneriler ve karbon sözdizimi paleti
           - \`arm64-v8a\` + \`x86_64\`, 16 KiB ELF + ZIP hizalamalı. İki APK aynı debug sertifikasıyla imzalandı.
+
+          - Paket bağımlılıkları derleyicinin beklediği .nbl yol dizisine dönüştürülür. Palet, kelimeli ve sembolik operatörleri ayırır. Sakin tarama kullanılmayan yerel simgeleri soluk gösterir.
 
           ### SHA-256
           - \`NopenEditor-${BASE_VER}-debug.apk\`: \`${EDITOR_SHA}\`

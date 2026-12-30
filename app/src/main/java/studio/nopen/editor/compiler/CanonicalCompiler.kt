@@ -1,7 +1,9 @@
 package studio.nopen.editor.compiler
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.InputStream
 import studio.nopen.editor.project.BuildInputs
 import studio.nopen.editor.project.ProjectCompileError
 import studio.nopen.editor.project.ProjectManifest
@@ -27,10 +29,17 @@ internal object CanonicalCompilerCalls {
 
 internal data class CanonicalOutput(val app: ByteArray, val libraries: Map<String, ByteArray>)
 
-internal class CanonicalCompiler(private val context: Context) {
+internal class CanonicalCompiler(
+    private val cacheDir: File,
+    private val openAsset: (String) -> InputStream,
+    private val sdkAssets: () -> List<String>,
+) {
+    constructor(context: Context) : this(context.cacheDir, { context.assets.open(it) },
+        { context.assets.list("nopen-sdk").orEmpty().toList() })
+
     fun inspectLibrary(bytes: ByteArray): JSONObject? {
         if (!CanonicalCompilerCalls.available) return null
-        val stage = Files.createTempDirectory(context.cacheDir.toPath(), "nopen-library-").toFile()
+        val stage = Files.createTempDirectory(cacheDir.toPath(), "nopen-library-").toFile()
         try {
             File(stage, "library.nbl").writeBytes(bytes)
             if (CanonicalCompilerCalls.inspectLibrary(stage.path.toByteArray(Charsets.UTF_8)) != 0) return null
@@ -41,7 +50,7 @@ internal class CanonicalCompiler(private val context: Context) {
     }
 
     fun compile(input: BuildInputs): CanonicalOutput {
-        val stage = Files.createTempDirectory(context.cacheDir.toPath(), "nopen-compile-").toFile()
+        val stage = Files.createTempDirectory(cacheDir.toPath(), "nopen-compile-").toFile()
         try {
             val entryDir = allocateDirectory(stage, "nopen-entry")
             val source = File(entryDir, input.manifest.entry.substringAfterLast('/'))
@@ -55,16 +64,21 @@ internal class CanonicalCompiler(private val context: Context) {
             metadata.put("entry", "${entryDir.name}/${source.name}")
             metadata.put("libsDir", libsDir.name).put("outDir", output.name).put("assetsDir", "nopen-assets")
             if (table == null) metadata.remove("table") else metadata.put("table", table.name)
-            File(stage, ProjectManifest.FILE_NAME).writeText(metadata.toString())
             input.librarySources.forEach { (name, text) -> File(libsDir, name).writeText(text) }
-            input.libraryBinaries.forEach { (name, bytes) -> File(libsDir, name).writeBytes(bytes) }
+            val stagedLibraries = input.libraryBinaries.entries.sortedBy { it.key }.mapIndexed { index, (path, bytes) ->
+                path to File(libsDir, "dependency-$index.nbl").apply { writeBytes(bytes) }
+            }.toMap()
+            metadata.put("dependencies", JSONArray(input.manifest.dependencyPaths.map {
+                "${libsDir.name}/${stagedLibraries.getValue(it).name}"
+            }))
+            File(stage, ProjectManifest.FILE_NAME).writeText(metadata.toString())
             val fixture = File(stage, "Runtime/fixtures/std_native.npm2")
             fixture.parentFile?.mkdirs()
-            context.assets.open("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
+            openAsset("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
             val sdk = File(stage, "nopen-sdk").apply { mkdir() }
-            for (name in context.assets.list("nopen-sdk").orEmpty()) {
+            for (name in sdkAssets()) {
                 if (name == "api4.editor.json" || name.matches(Regex("os\\.[a-z.]+\\.npm2"))) {
-                    context.assets.open("nopen-sdk/$name").use { from ->
+                    openAsset("nopen-sdk/$name").use { from ->
                         File(sdk, name).outputStream().use { from.copyTo(it) }
                     }
                 }

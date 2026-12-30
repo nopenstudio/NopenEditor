@@ -62,7 +62,7 @@ class NopenSyntaxTest {
         assertTrue(Kind.OBJECT to "HTTP" in pairs)
         assertTrue(Kind.OPERATOR to "'deki" in pairs)
         assertTrue(Kind.CALL_TARGET to "istek" in pairs)
-        assertTrue(Kind.OPERATOR to "ile" in pairs)
+        assertTrue(Kind.KEYWORD to "ile" in pairs)
         assertTrue(Kind.CALL_TARGET to "topla" in pairs)
         assertTrue(Kind.KEYWORD to "tut" in pairs)
         assertTrue(Kind.CALL_TARGET to "bas" in pairs)
@@ -113,7 +113,7 @@ class NopenSyntaxTest {
     }
 
     @Test fun carbonPaletteKeepsStructureNeutralAndDistinguishesSemanticRoles() {
-        val source = "Pencere oluştur Ana: { Fiil oluştur çalış: Tam Sayı Değer { [1, (2)] >> yaz. } }"
+        val source = """kat "arayüz". Pencere oluştur Ana: { Fiil oluştur çalış: Tam Sayı Değer { [1, (2)] >> yaz. Değer = 1 + 2 ise { } } }"""
         val colored = NopenSyntax.tokenize(source).groupBy { source.substring(it.start, it.end) }
         for (char in "{}[]().:,") {
             val token = colored.getValue(char.toString()).first()
@@ -123,7 +123,8 @@ class NopenSyntaxTest {
         fun color(word: String) = NopenSyntax.colorFor(colored.getValue(word).first().kind)
         assertEquals(0xFF0B0B0D.toInt(), NopenSyntax.backgroundColor)
         assertEquals(0xFFD4D4D8.toInt(), NopenSyntax.textColor)
-        for (operator in listOf("oluştur", "Fiil", ">>")) assertEquals(0xFFFF6B9D.toInt(), color(operator))
+        for (operator in listOf("oluştur", "Fiil", "ise", "kat")) assertEquals(0xFFF472B6.toInt(), color(operator))
+        for (operator in listOf(">>", "=", "+")) assertEquals(0xFFE4E4E7.toInt(), color(operator))
         for (name in listOf("Pencere", "Ana", "Değer")) assertEquals(0xFF7DD3FC.toInt(), color(name))
         for (verb in listOf("çalış", "yaz")) assertEquals(0xFF5EEAD4.toInt(), color(verb))
         for (type in listOf("Tam", "Sayı")) assertEquals(0xFFC084FC.toInt(), color(type))

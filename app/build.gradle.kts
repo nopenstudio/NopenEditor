@@ -20,8 +20,8 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.0-alpha"
+        versionCode = 10
+        versionName = "0.5.1-alpha"
     }
 
     if (withCanonical) {
@@ -47,6 +47,7 @@ android {
                 test.systemProperty("nopen.host.fixture", rootProject.file(".nopenscript/Runtime/fixtures/std_native.npm2"))
                 test.systemProperty("nopen.host.sdk", rootProject.file("shared/src/main/cpp/nopenos/sdk"))
                 providers.environmentVariable("NOPEN_HOST_DOTNET").orNull?.let { test.systemProperty("nopen.host.dotnet", it) }
+                providers.environmentVariable("NOPEN_HOST_TOPLUYO").orNull?.let { test.systemProperty("nopen.host.topluyo", it) }
                 providers.environmentVariable("NOPEN_HOST_CLI").orNull?.let { test.systemProperty("nopen.host.cli", it) }
             }
         }
