@@ -116,6 +116,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     val selection get() = Selection(cursor, textField.selectionEnd.coerceAtLeast(0))
 
     fun show(text: String, selection: Selection, writable: Boolean) {
+        if (text == textField.text.toString() && selection == this.selection && writable == this.writable) return
         textField.removeCallbacks(highlight)
         this.writable = writable
         loading = true
@@ -165,6 +166,15 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     fun setAliases(aliases: Set<String>) {
         if (this.aliases != aliases) {
             this.aliases = aliases
+            scheduleHighlight()
+        }
+    }
+
+    private var localVerbs = emptySet<String>()
+
+    fun setLocalVerbs(verbs: Set<String>) {
+        if (localVerbs != verbs) {
+            localVerbs = verbs
             scheduleHighlight()
         }
     }
@@ -278,7 +288,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         val dimmed = if (hasUnusedMarkers) text.getSpans(from, until, UnusedMarker::class.java)
             .map { text.getSpanStart(it) until text.getSpanEnd(it) }
             .filter { UnusedSymbols.canDim(it, unfinished) } else emptyList()
-        for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols)) {
+        for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols + localVerbs)) {
             val start = from + token.start
             val end = from + token.end
             if (diagnostic != null && start in diagnostic) continue

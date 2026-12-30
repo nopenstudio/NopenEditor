@@ -5,6 +5,21 @@ import org.junit.Test
 import studio.nopen.editor.editor.UnusedSymbols
 
 class UnusedSymbolsTest {
+    @Test fun mastarReferencesCountAsUsesAndExactVerbNamesWin() {
+        val source = """
+            Fiil oluştur ye: { 1 tut. }
+            Fiil oluştur yemek: { 2 tut. }
+            Fiil oluştur yeniden bağlan: { 3 tut. }
+            Fiil oluştur yaz: { 4 tut. }
+            yemek.
+            İlk: yeniden bağlanmak.
+            İkinci: yaz'mak.
+            İlk tut.
+            İkinci tut.
+        """.trimIndent()
+        assertEquals(listOf("ye"), UnusedSymbols.find(source).map { source.substring(it) })
+    }
+
     @Test fun declarationsDimUntilReferenced() {
         val source = """
             Sayaç: 1.

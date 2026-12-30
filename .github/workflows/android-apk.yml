@@ -130,10 +130,10 @@ jobs:
           - 20 sağlayıcı / 273 kısa v2 fiili (\`os.ag\`, \`os.dosya.sistem\`, \`os.surec\`, \`os.ucbirim\`, \`os.us\` dâhil), Android \`SSLEngine\`/\`X509TrustManager\` JNI TLS 1.2/1.3 arka ucu
           - NopenScript v2 (\`--katı\`) sözdizimi renklendirme, \`kat\` / \`oluştur\` / \`>>\` hızlı tuşları, şablon + fiil kod tamamlama (\`Bot\`, \`Komut\`, \`Zamanlayıcı\`, \`Duyuru\`, \`Pencere\`, \`Kart\`, \`Düğme\`)
           - \`Kütüphaneler\` (\`.nbl\` paket yöneticisi — \`topluyo-bot\` 2.0.0 SHA-256 doğrulamalı) ve v2 şablonları
-          - Yay animasyonlu alt panel, nokta ve 10 saniyelik duraklamaya bağlı tanı, bağlama duyarlı öneriler ve karbon sözdizimi paleti
+          - Yay animasyonlu alt panel ve bağlama duyarlı öneriler. Açılışta ve kitaplık değişiminde ilk tarama anında çalışır. Tamamlanmış ifadelerin tarama gecikmesi 0–10 saniye arasında ayarlanabilir ve varsayılanı 5 saniyedir.
           - \`arm64-v8a\` + \`x86_64\`, 16 KiB ELF + ZIP hizalamalı. İki APK aynı debug sertifikasıyla imzalandı.
 
-          - Paket bağımlılıkları derleyicinin beklediği .nbl yol dizisine dönüştürülür. Palet, kelimeli ve sembolik operatörleri ayırır. Sakin tarama kullanılmayan yerel simgeleri soluk gösterir.
+          - Paket bağımlılıkları derleyicinin beklediği .nbl yol dizisine dönüştürülür. Yazı değişmezleri turuncudur ve kullanılmayan yerel simgeler soluk gösterilir. Topluyo Bot v2 şablonu, parametresiz fiilleri doğrudan çağıran sözdizimini kullanır. Mastar ekleri fiil referansı oluşturur.
 
           ### SHA-256
           - \`NopenEditor-${BASE_VER}-debug.apk\`: \`${EDITOR_SHA}\`

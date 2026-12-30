@@ -4,19 +4,33 @@ internal class QuietDiagnostics {
     sealed interface State {
         data object Idle : State
         data class Waiting(val line: Int) : State
-        data class Scheduled(val line: Int, val dueAt: Long) : State
+        data class Scheduled(val line: Int, val dueAt: Long, val full: Boolean = false) : State
     }
 
     var state: State = State.Idle
         private set
+    var delaySeconds = DEFAULT_DELAY_SECONDS
+        set(value) { field = value.coerceIn(0, MAX_DELAY_SECONDS) }
+    private var awaitingIndex = false
     val pending get() = state is State.Scheduled
 
+    fun awaitIndex() {
+        awaitingIndex = true
+    }
+
+    fun indexed(text: String, caret: Int, now: Long) {
+        if (!awaitingIndex) return
+        awaitingIndex = false
+        state = State.Scheduled(lineAt(text, caret).number, now, full = true)
+    }
+
     fun edited(text: String, start: Int, end: Int, now: Long) {
+        awaitingIndex = false
         val line = lineAt(text, if (end > start) end - 1 else start)
         state = when {
             line.incomplete -> State.Waiting(line.number)
             line.period != null && line.period in start until end -> State.Scheduled(line.number, now)
-            line.hasCode -> State.Scheduled(line.number, now + 10_000L)
+            line.hasCode -> State.Scheduled(line.number, now + delaySeconds * 1_000L)
             else -> State.Idle
         }
     }
@@ -29,12 +43,16 @@ internal class QuietDiagnostics {
     }
 
     fun clear() {
+        awaitingIndex = false
         state = State.Idle
     }
 
     data class Line(val number: Int, val hasCode: Boolean, val incomplete: Boolean, val period: Int?)
 
     companion object {
+        const val DEFAULT_DELAY_SECONDS = 5
+        const val MAX_DELAY_SECONDS = 10
+
         fun lineAt(text: String, offset: Int): Line {
             val cursor = offset.coerceIn(0, text.length)
             val start = text.lastIndexOf('\n', cursor - 1) + 1

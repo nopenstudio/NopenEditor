@@ -49,6 +49,9 @@ internal class SourceSymbols(text: String, path: String) {
     fun symbolsAt(cursor: Int): List<CompletionItem> =
         declarations.filter { it.scope == null || inside(it.scope, cursor) }.asReversed().map { it.item }
 
+    fun verbNames(): Set<String> = declarations.asSequence().filter { it.base == "Fiil" }
+        .map { it.item.insertText }.toSet()
+
     fun externalSymbols(): List<CompletionItem> = declarations.filter { it.scope == null }.map { it.item }
 
     fun bases(): Map<String, String> = declarations.mapNotNull {

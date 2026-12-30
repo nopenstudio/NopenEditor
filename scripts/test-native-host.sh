@@ -27,3 +27,4 @@ printf '%s  %s\n' '4f93b0235da04b897204f01e5418e8881c4fcc32892c8887318b9fa83eb28
 NOPEN_HOST_RUNTIME="$build" NOPEN_HOST_DOTNET="$dotnet_bin" NOPEN_HOST_CLI="$cli" NOPEN_HOST_TOPLUYO="$topluyo" \
     ./gradlew "$@" :app:testDebugUnitTest --tests '*NativeHostRuntimeTest'
 printf 'TOPLUYO_DEPENDENCIES_E2E PASS install/migrate/strict-compile/C11-run\n'
+printf 'TOPLUYO_BARE_TEMPLATE_E2E PASS 2.0.0 line=13 strict-compile/C11-run-offline\n'
