@@ -2,9 +2,17 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 tools="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}/build-tools/35.0.0"
+pair_certificate=""
 for apk in app/build/outputs/apk/debug/app-debug.apk runtime-app/build/outputs/apk/debug/runtime-app-debug.apk; do
     "$tools/zipalign" -c -P 16 4 "$apk"
-    "$tools/apksigner" verify "$apk"
+    certificate="$("$tools/apksigner" verify --print-certs "$apk" | awk -F ': ' '/certificate SHA-256 digest:/ { print $2 }')"
+    [[ "$certificate" =~ ^[[:xdigit:]]{64}$ ]]
+    if [[ -n "$pair_certificate" && "$pair_certificate" != "$certificate" ]]; then
+        printf 'APK signer differs: %s\n' "$apk" >&2
+        exit 1
+    fi
+    pair_certificate="$certificate"
+    printf 'APK_CERT_SHA256 %s %s\n' "$apk" "$certificate"
     python3 - "$apk" <<'PY'
 import json
 import struct
@@ -54,3 +62,4 @@ PY
     )
     printf 'APK_ZIP_16K_AND_SIGNATURE PASS %s\n' "$apk"
 done
+printf 'APK_SIGNER_MATCH PASS %s\n' "$pair_certificate"

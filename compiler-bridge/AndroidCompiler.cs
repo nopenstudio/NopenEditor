@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nopen.Compiler.Emission;
 using Nopen.Compiler.Syntax;
+using Nopen.Compiler.V07;
 
 namespace Nopen.Compiler;
 
@@ -116,6 +117,44 @@ internal static partial class ProjectCli
             selected.Add(entries[i]);
         }
         return selected;
+    }
+
+    [UnmanagedCallersOnly(EntryPoint = "nopen_android_inspect_library")]
+    public static int InspectLibraryForAndroid(nint directory)
+    {
+        var path = Marshal.PtrToStringUTF8(directory);
+        if (string.IsNullOrEmpty(path)) return 2;
+        try
+        {
+            var library = PackageCatalog.ReadLibrary(Path.Combine(path, "library.nbl"));
+            var declarations = library.TemplateSource?.Parse(0).Statements ?? [];
+            using var file = File.Create(Path.Combine(path, "catalog.json"));
+            using var json = new Utf8JsonWriter(file);
+            json.WriteStartObject();
+            json.WriteString("module", library.Module);
+            json.WriteStartArray("exports");
+            foreach (var name in library.Exports.Keys) json.WriteStringValue(name);
+            json.WriteEndArray();
+            json.WriteStartArray("templates");
+            foreach (var declaration in declarations.OfType<V07ObjectDeclStmt>())
+            {
+                json.WriteStartObject();
+                json.WriteString("name", declaration.RawName);
+                if (declaration.DeclaredType is { } type) json.WriteString("base", type.RawName);
+                json.WriteStartArray("verbs");
+                foreach (var verb in (declaration.Body ?? []).OfType<V07CallableDeclStmt>())
+                    json.WriteStringValue(verb.RawName);
+                json.WriteEndArray();
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+            return 0;
+        }
+        catch (Exception)
+        {
+            return 1;
+        }
     }
 
     [UnmanagedCallersOnly(EntryPoint = "nopen_android_compile")]

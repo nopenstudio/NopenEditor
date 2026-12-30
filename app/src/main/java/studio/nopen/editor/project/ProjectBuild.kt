@@ -30,21 +30,32 @@ internal data class BuildInputs(
     }
 }
 
-internal fun buildInputs(workspace: Workspace): BuildInputs {
+internal fun buildInputs(workspace: Workspace): BuildInputs =
+    buildInputs(workspace.root, workspace.external, workspace::sourceSnapshot)
+
+internal fun buildInputs(
+    root: WorkspaceNode,
+    external: Boolean,
+    sourceSnapshot: (String) -> String,
+    validationPath: String? = null,
+): BuildInputs {
     val (manifestText, manifest) = try {
-        workspace.sourceSnapshot(ProjectManifest.FILE_NAME).let { it to ProjectManifest.parse(it) }
+        sourceSnapshot(ProjectManifest.FILE_NAME).let { it to ProjectManifest.parse(it) }
     } catch (failure: Exception) {
         throw ProjectCompileError(ProjectManifest.FILE_NAME, 1, failure.message ?: "Manifest geçersiz.")
     }
     fun snapshot(path: String) = try {
-        workspace.sourceSnapshot(path)
+        sourceSnapshot(path)
     } catch (failure: Exception) {
         throw ProjectCompileError(path, 1, failure.message ?: "Kaynak dosyası okunamadı.")
     }
-    val source = snapshot(manifest.entry)
-    val tableText = manifest.table?.takeIf { workspace.resolve(it) != null || it in workspace.draftPaths }?.let(::snapshot)
+    val tableText = manifest.table?.let { path ->
+        runCatching { snapshot(path) }.getOrElse { failure ->
+            if (root.nodeAt(path) != null) throw failure else null
+        }
+    }
     val libsPath = manifest.libsDir.takeUnless { it == "." }.orEmpty()
-    val directory = workspace.resolve(libsPath)
+    val directory = root.nodeAt(libsPath)
     if (directory != null && !directory.isDirectory) throw IOException("Kitaplık yolu bir klasör olmalı.")
     val children = directory?.children().orEmpty().filter { !it.isDirectory }
     val files = children.filter { it.name.endsWith(".ns") }
@@ -58,21 +69,33 @@ internal fun buildInputs(workspace: Workspace): BuildInputs {
         remaining -= bytes.size
         file.name to bytes
     }
-    return BuildInputs(workspace.root, workspace.external, manifest, source, manifestText, tableText, libraries, binaries)
+    val validationLibrary = validationPath != null && validationPath != manifest.entry &&
+        validationPath.substringBeforeLast('/', "") == libsPath &&
+        validationPath.substringAfterLast('/') in libraries
+    val entry = if (validationLibrary) manifest.entry else validationPath ?: manifest.entry
+    return BuildInputs(root, external, manifest.copy(entry = entry), snapshot(entry), manifestText, tableText,
+        libraries, binaries)
 }
 
-internal fun buildProject(input: BuildInputs, canonical: ((BuildInputs) -> CanonicalOutput)? = null): BuiltProject {
-    val manifest = input.manifest
-    val compiled = try {
+private fun WorkspaceNode.nodeAt(path: String): WorkspaceNode? =
+    path.split('/').filter { it.isNotEmpty() && it != "." }.fold(this as WorkspaceNode?) { node, name ->
+        node?.takeIf { it.isDirectory }?.child(name)
+    }
+
+internal fun compileProject(input: BuildInputs, canonical: ((BuildInputs) -> CanonicalOutput)?): CanonicalOutput = try {
         canonical?.invoke(input) ?: run {
             if (input.librarySources.isNotEmpty() || input.libraryBinaries.isNotEmpty()) {
                 throw IOException("Kitaplık kaynakları veya .nbl paketleri için kanonik derleyici gerekir.")
             }
-            CanonicalOutput(MobileCompiler.compile(manifest.entry, input.source, input.mobileTable()), emptyMap())
+            CanonicalOutput(MobileCompiler.compile(input.manifest.entry, input.source, input.mobileTable()), emptyMap())
         }
-    } catch (failure: CompileProblem) {
-        throw ProjectCompileError(manifest.entry, failure.line, failure.message.orEmpty())
-    }
+} catch (failure: CompileProblem) {
+    throw ProjectCompileError(input.manifest.entry, failure.line, failure.message.orEmpty())
+}
+
+internal fun buildProject(input: BuildInputs, canonical: ((BuildInputs) -> CanonicalOutput)? = null): BuiltProject {
+    val manifest = input.manifest
+    val compiled = compileProject(input, canonical)
     val libs = combineLibraries(
         compiled.libraries.values.toList(),
         input.libraryBinaries.values.toList() + input.root.libraryBytes(manifest.libsDir),

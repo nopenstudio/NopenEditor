@@ -97,6 +97,19 @@ internal class Workspace(
             ?: throw IOException("Dosya bulunamadı: $path")
     }
 
+    // Capture open edits on the UI thread. The worker reads only immutable copies or backed files.
+    fun sourceReader(root: WorkspaceNode): (String) -> String {
+        val buffers = tabs.mapValues { (_, file) -> file.text }
+        val savedDrafts = draftPaths.toSet()
+        return { path ->
+            buffers[path] ?: (if (path in savedDrafts) drafts.read(id, path)?.text else null)
+            ?: path.split('/').fold(root as WorkspaceNode?) { node, name ->
+                node?.takeIf { it.isDirectory }?.child(name)
+            }?.takeUnless { it.isDirectory }?.readText()?.let(::editorText)
+            ?: throw IOException("Dosya bulunamadı: $path")
+        }
+    }
+
     fun manifest(): ProjectManifest? = if (root.child(ProjectManifest.FILE_NAME) == null) null
         else ProjectManifest.parse(sourceSnapshot(ProjectManifest.FILE_NAME))
 

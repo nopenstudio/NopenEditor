@@ -350,7 +350,7 @@ class PackageManagerTest {
             val sample = "kat \"topluyo\". Bot oluştur B: { \"X\" >> anahtar. } HTTP'deki gönder."
             val tokens = NopenSyntax.tokenize(sample, extraSymbols = manager.cachedExportNames(workspace))
             assertTrue(tokens.any { it.kind == NopenSyntax.Kind.KEYWORD && sample.substring(it.start, it.end) == "kat" })
-            assertTrue(tokens.any { it.kind == NopenSyntax.Kind.VARIABLE && sample.substring(it.start, it.end) == "Bot" })
+            assertTrue(tokens.any { it.kind == NopenSyntax.Kind.OBJECT && sample.substring(it.start, it.end) == "Bot" })
             assertTrue(tokens.any { it.kind == NopenSyntax.Kind.CALL_TARGET && sample.substring(it.start, it.end) == "anahtar" })
             assertTrue(tokens.any { it.kind == NopenSyntax.Kind.CALL_TARGET && sample.substring(it.start, it.end) == "gönder" })
 

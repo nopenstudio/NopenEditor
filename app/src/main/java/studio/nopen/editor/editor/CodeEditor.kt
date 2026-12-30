@@ -14,6 +14,7 @@ import android.text.TextWatcher
 import android.text.method.ArrowKeyMovementMethod
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -31,6 +32,8 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
     private val textField = IndentedEditText(context)
     private val gutter = LineNumbers(context, textField)
     private val highlight = Runnable { highlightNow() }
+    var onCursorChanged: (() -> Unit)? = null
+    private var errorLine: Int? = null
     private var loading = false
     private var replaying = false
     private var removed = ""
@@ -41,18 +44,21 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
 
     init {
         gravity = Gravity.TOP
-        setBackgroundColor(Palette.background)
+        setBackgroundColor(NopenSyntax.backgroundColor)
         addView(gutter, LayoutParams(context.dp(44), LayoutParams.MATCH_PARENT))
         addView(textField, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        textField.onSelectionMoved = { gutter.invalidate() }
+        textField.onSelectionMoved = {
+            gutter.invalidate()
+            if (!loading && !replaying) onCursorChanged?.invoke()
+        }
         textField.apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Palette.syntaxVariable)
+            setTextColor(NopenSyntax.textColor)
             setHintTextColor(Palette.muted)
-            setBackgroundColor(Palette.background)
+            setBackgroundColor(NopenSyntax.backgroundColor)
             setPadding(context.dp(8), context.dp(14), context.dp(16), context.dp(18))
             gravity = Gravity.TOP or Gravity.START
             setHorizontallyScrolling(false)
@@ -109,6 +115,7 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         textField.removeCallbacks(highlight)
         this.writable = writable
         loading = true
+        errorLine = null
         textField.keyListener = null
         textField.setTextIsSelectable(!writable)
         textField.keyListener = if (writable) configuredKeyListener else null
@@ -162,6 +169,24 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
             this.extraSymbols = symbols
             scheduleHighlight()
         }
+    }
+
+    fun showDiagnostic(line: Int?) {
+        if (errorLine == line) return
+        errorLine = line
+        highlightNow()
+    }
+
+    private fun diagnosticRange(text: CharSequence): IntRange? {
+        val line = errorLine ?: return null
+        var start = 0
+        repeat(line.coerceAtLeast(1) - 1) {
+            val next = text.indexOf('\n', start)
+            if (next == -1) return null
+            start = next + 1
+        }
+        val end = text.indexOf('\n', start).let { if (it == -1) text.length else it }
+        return start until end
     }
 
     fun currentPrefix(): CodeCompletion.PrefixMatch = CodeCompletion.extractPrefix(textField.text, cursor)
@@ -218,6 +243,13 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         val text = textField.text ?: return
         text.getSpans(0, text.length, SyntaxColor::class.java).forEach(text::removeSpan)
         text.getSpans(0, text.length, SyntaxItalic::class.java).forEach(text::removeSpan)
+        text.getSpans(0, text.length, DiagnosticColor::class.java).forEach(text::removeSpan)
+        text.getSpans(0, text.length, DiagnosticUnderline::class.java).forEach(text::removeSpan)
+        val diagnostic = diagnosticRange(text)
+        if (diagnostic != null && !diagnostic.isEmpty()) {
+            text.setSpan(DiagnosticColor(), diagnostic.first, diagnostic.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(DiagnosticUnderline(), diagnostic.first, diagnostic.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         val layout = textField.layout ?: return
         val top = textField.scrollY - textField.totalPaddingTop
         val first = (layout.getLineForVertical(top) - 3).coerceAtLeast(0)
@@ -228,24 +260,19 @@ internal class CodeEditor(context: Context, private val onEdit: (String, TextEdi
         val until = minOf(layout.getLineEnd(last), text.length, from + 64 * 1024)
         if (until <= from) return
         for (token in NopenSyntax.tokenize(text.subSequence(from, until), aliases, extraSymbols)) {
-            if (token.kind == NopenSyntax.Kind.VARIABLE) continue
-            val color = when (token.kind) {
-                NopenSyntax.Kind.KEYWORD -> Palette.syntaxKeyword
-                NopenSyntax.Kind.STRING -> Palette.syntaxString
-                NopenSyntax.Kind.CALL_TARGET -> Palette.syntaxCallTarget
-                NopenSyntax.Kind.NUMBER -> Palette.syntaxNumber
-                NopenSyntax.Kind.OPERATOR -> Palette.syntaxOperator
-                NopenSyntax.Kind.VARIABLE -> Palette.syntaxVariable
-                NopenSyntax.Kind.COMMENT -> Palette.syntaxComment
-            }
+            val color = NopenSyntax.colorFor(token.kind) ?: continue
             val start = from + token.start
             val end = from + token.end
+            if (diagnostic != null && start in diagnostic) continue
             text.setSpan(SyntaxColor(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (token.kind == NopenSyntax.Kind.COMMENT) {
                 text.setSpan(SyntaxItalic(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
     }
+
+    private class DiagnosticColor : ForegroundColorSpan(NopenSyntax.errorColor)
+    private class DiagnosticUnderline : UnderlineSpan()
 
     private class SyntaxColor(color: Int) : ForegroundColorSpan(color)
     private class SyntaxItalic : StyleSpan(Typeface.ITALIC)

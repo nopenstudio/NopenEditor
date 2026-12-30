@@ -4,7 +4,7 @@ Android için resmi **Nopen Editor** (`studio.nopen.editor`) ve **Nopen Runtime*
 
 > **Kodlama Tertibi ve Yapay Zekâ Kılavuzu:** Bu depodaki tüm şablonlar, SDK katalogları ve katkılar [AGENTS.md](AGENTS.md) içindeki **NopenScript v2 Dil Anayasası**'na (küçük harfli gömülü operatörler `oluştur`/`ise`/`değil`/`tekrarla`/`tut`/`sil`/`ile`/`kat`, Büyük harfli Şablon/Nesne adları, küçük harfli boşluklu Türkçe fiiller, eksiksiz Türkçe karakter, alt çizgisiz yüzey, `--katı` modu) uymak zorundadır. CI üzerinde `python3 scripts/ns-style-check.py` çalışır.
 
-## Öne Çıkan Özellikler (`v0.5.0-alpha` kaynak adayı)
+## Öne Çıkan Özellikler (`v0.5.0-alpha`)
 
 - **NopenScript v2 (`--katı`) Sözdizimi & Hızlı Tuş Çubuğu:**
   - Tek geçişli, deterministik token tarayıcı ([`NopenSyntax.kt`](app/src/main/java/studio/nopen/editor/editor/NopenSyntax.kt)) ile v2 operatörleri (`kat`, `oluştur`, `Fiil oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `>>`), Büyük harfli Şablon/Nesne adları ve küçük harfli fiiller ayrı semantik rollerle vurgulanır.
@@ -25,6 +25,12 @@ Topluyo projesinde önce **Kütüphaneler** sekmesinden `topluyo-bot` 2.0.0 pake
 
 Kurulabilir Android sürümleri [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasında yer alır. Mevcut kurulumun üzerine güncellemede uygulama kimliği ve APK imza sertifikası eşleşmelidir.
 
+## Editör davranışı
+
+Alt panelin tutamacı 48 dp yüksekliğindedir. Hızlı sürüklemede yaklaşık %17, yavaş sürüklemede %28 hareketten sonra panel yayla hedefe oturur. Panel içindeki kaydırma bağımsızdır.
+
+Tamamlanmamış ifadede alt bilgi satırı noktayı bekler. Nokta eklenince tek tarama çalışır. Noktalı ifadeyi tekrar düzenlerken tarama son değişiklikten 10 saniye sonra çalışır. **Çalıştır** ve **Derle** hemen derlemeyi başlatır. Öneriler açık blok, proje sembolleri ve kurulu kitaplıkların indeksinden gelir.
+
 ## Derleme ve Doğrulama
 
 Gereksinimler: JDK 17, .NET 10 SDK, Android SDK (`platforms;android-35`, `build-tools;35.0.0`, `ndk;27.2.12479018`, `cmake;3.22.1`), Python 3.
@@ -38,7 +44,7 @@ python3 scripts/ns-style-check.py
 bash scripts/verify-debug-apks.sh
 ```
 
-Üretilen APK dosyaları git geçmişine eklenmez (`APK_HISTORY=0`); yayınlar GitHub Actions üzerinden [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasına `SHA256SUMS.txt` ile birlikte yüklenir.
+Üretilen APK dosyaları git geçmişine eklenmez (`APK_HISTORY=0`); yayınlar GitHub Actions üzerinden [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasına `SHA256SUMS.txt` ile birlikte yüklenir. CI, iki debug APK'nın imza sertifikasını karşılaştırır. Birden çok sürüm arasında aynı sertifikayı kullanmak için GitHub Actions'a `NOPEN_ANDROID_DEBUG_KEYSTORE_B64` sırrı olarak aynı debug anahtar deposu verilir.
 
 ## Lisans
 

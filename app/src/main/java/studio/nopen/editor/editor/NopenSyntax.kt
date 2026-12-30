@@ -10,7 +10,25 @@ internal object NopenSyntax {
         NUMBER,
         OPERATOR,
         VARIABLE,
+        OBJECT,
+        TYPE,
+        DELIMITER,
         COMMENT,
+    }
+
+    val textColor = 0xFFD4D4D8.toInt()
+    val backgroundColor = 0xFF0B0B0D.toInt()
+    val errorColor = 0xFFFB7185.toInt()
+
+    fun colorFor(kind: Kind): Int? = when (kind) {
+        Kind.KEYWORD, Kind.OPERATOR -> 0xFFFF6B9D.toInt()
+        Kind.OBJECT -> 0xFF7DD3FC.toInt()
+        Kind.CALL_TARGET -> 0xFF5EEAD4.toInt()
+        Kind.TYPE -> 0xFFC084FC.toInt()
+        Kind.STRING -> 0xFF86EFAC.toInt()
+        Kind.NUMBER -> 0xFFC4B5FD.toInt()
+        Kind.COMMENT -> 0xFF9E9EA6.toInt()
+        Kind.DELIMITER, Kind.VARIABLE -> null
     }
 
     data class Token(val start: Int, val end: Int, val kind: Kind)
@@ -22,6 +40,8 @@ internal object NopenSyntax {
     private val builtinVerbs = setOf(
         "bas", "yaz", "satıroku", "sayıyazdır", "yazıyaçevir",
     )
+
+    private val dataTypes = setOf("Tam", "Sayı", "Ondalıklı", "Yazı", "Liste", "Byte", "Karakter", "Komut", "Boş")
 
     private val constants = setOf("Doğru", "Yanlış")
 
@@ -157,7 +177,7 @@ internal object NopenSyntax {
                 if ((ch == '!' || ch == '<' || ch == '>' || ch == '=') && i < len && text[i] == '=') {
                     i++
                 }
-                add(Token(start, i, Kind.OPERATOR))
+                add(Token(start, i, if (ch in "{}[]().:,") Kind.DELIMITER else Kind.OPERATOR))
                 if (ch == '.' || ch == ',' || ch == '{' || ch == '}' || ch == ')' || ch == ']' || ch == ':' || ch == '=' || ch == ';') {
                     expectCallTarget = false
                     afterLocative = false
@@ -188,6 +208,15 @@ internal object NopenSyntax {
                 prevWasOlustur = false
                 inBareVerbName = false
                 continue
+            }
+
+            if (ch == '\'' && i + 2 < len) {
+                val end = if (text[i + 1] == '\\') i + 3 else i + 2
+                if (end < len && text[end] == '\'') {
+                    add(Token(i, end + 1, Kind.STRING))
+                    i = end + 1
+                    continue
+                }
             }
 
             // Apostrophe suffix directly after an identifier (handled below, fallback here if standalone)
@@ -222,13 +251,15 @@ internal object NopenSyntax {
 
                 val kind = when {
                     inVerbHeader || isBareVerbDecl -> Kind.CALL_TARGET
-                    inDeclHeader -> Kind.VARIABLE
+                    inDeclHeader -> Kind.OBJECT
                     word == "ile" -> Kind.OPERATOR
                     word in keywords || (aliases.isNotEmpty() && canonicalName(word) in aliases) -> Kind.KEYWORD
                     word in constants -> Kind.NUMBER
-                    hasLocativeSuffix -> Kind.VARIABLE
+                    hasLocativeSuffix -> if (ch.isUpperCase()) Kind.OBJECT else Kind.VARIABLE
+                    !hasSuffix && word in dataTypes && !followedByDeclaration(text, i) -> Kind.TYPE
+                    ch.isUpperCase() -> Kind.OBJECT
                     !hasSuffix && word in builtinVerbs -> Kind.CALL_TARGET
-                    expectCallTarget || afterLocative -> if (startsLower || !hasSuffix) Kind.CALL_TARGET else Kind.VARIABLE
+                    expectCallTarget || afterLocative -> if (startsLower) Kind.CALL_TARGET else Kind.VARIABLE
                     !hasSuffix && startsLower && extraLowerVerbs.isNotEmpty() && word in extraLowerVerbs -> Kind.CALL_TARGET
                     else -> Kind.VARIABLE
                 }
@@ -371,6 +402,14 @@ internal object NopenSyntax {
             if (text[offset + k] != target[k]) return false
         }
         return true
+    }
+
+    private fun followedByDeclaration(text: CharSequence, offset: Int): Boolean {
+        var start = offset
+        while (start < text.length && (text[start] == ' ' || text[start] == '\t')) start++
+        val end = start + "oluştur".length
+        return end <= text.length && regionMatchesExact(text, start, "oluştur") &&
+            (end == text.length || !isIdentPart(text[end]))
     }
 
     private fun isIdentStart(ch: Char): Boolean = ch.isLetter() || ch == '_'

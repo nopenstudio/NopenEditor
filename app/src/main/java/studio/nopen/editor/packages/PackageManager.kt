@@ -222,9 +222,11 @@ internal class PackageManager(
         PackageValidation.parsePackageManifest(file.readText(Charsets.UTF_8))
     }.getOrNull()
 
-    fun cachedCompletionItems(workspace: Workspace): List<CompletionItem> {
-        val deps = installedDependencies(workspace)
-        return buildList {
+    fun cachedCompletionItems(workspace: Workspace): List<CompletionItem> =
+        cachedCompletionItems(installedDependencies(workspace))
+
+    fun cachedCompletionItems(deps: Map<String, studio.nopen.editor.project.ProjectDependency>): List<CompletionItem> =
+        buildList {
             for ((id, dep) in deps) {
                 val manifest = cachedManifest(id, dep.version) ?: continue
                 val moduleName = manifest.module.ifBlank { id }
@@ -248,7 +250,6 @@ internal class PackageManager(
                 }
             }
         }
-    }
 
     fun cachedExportNames(workspace: Workspace): Set<String> {
         val deps = installedDependencies(workspace)

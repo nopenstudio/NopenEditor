@@ -114,6 +114,7 @@ internal data class PackageTemplate(
                     insertText = verb.name,
                     detail = "$name ($sigPart) · ${verb.summary}".trim(),
                     source = packageId,
+                    owner = name,
                 )
             )
         }
@@ -124,6 +125,7 @@ internal data class PackageTemplate(
                     insertText = "Fiil oluştur $hook: { }",
                     detail = "$name olay kancası",
                     source = packageId,
+                    owner = name,
                 )
             )
         }

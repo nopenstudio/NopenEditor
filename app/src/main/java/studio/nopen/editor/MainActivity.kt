@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -43,6 +44,7 @@ import studio.nopen.editor.project.ProjectArchive
 import studio.nopen.editor.project.ProjectCompileError
 import studio.nopen.editor.project.buildInputs
 import studio.nopen.editor.project.buildProject
+import studio.nopen.editor.project.compileProject
 import studio.nopen.editor.project.copyBounded
 import studio.nopen.editor.project.projectAppName
 import studio.nopen.editor.project.portableProjectName
@@ -53,9 +55,14 @@ import studio.nopen.editor.ui.OperatorTableView
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
-import studio.nopen.editor.editor.CodeCompletion
+import java.util.concurrent.Future
 import studio.nopen.editor.editor.CodeEditor
-import studio.nopen.editor.editor.CompletionItem
+import studio.nopen.editor.editor.CompletionIndex
+import studio.nopen.editor.editor.NopenSyntax
+import studio.nopen.editor.editor.ProjectIndexLoader
+import studio.nopen.editor.editor.QuietDiagnostics
+import studio.nopen.editor.editor.SourceSymbols
+import studio.nopen.editor.editor.TextEdit
 import studio.nopen.editor.editor.SdkCatalog
 import studio.nopen.editor.editor.Selection
 import studio.nopen.editor.packages.CatalogPackage
@@ -119,7 +126,22 @@ class MainActivity : ComponentActivity() {
     private val io = Executors.newSingleThreadExecutor()
     private lateinit var delivery: ArchiveDelivery
     private lateinit var packages: PackageManager
-    private var sdkCompletionItems: List<CompletionItem> = emptyList()
+    private lateinit var statusLine: TextView
+    private lateinit var indexLoader: ProjectIndexLoader
+    private val indexWorker = Executors.newSingleThreadExecutor()
+    private var projectIndex = CompletionIndex(emptyList(), emptyList())
+    private var indexedWorkspace: Workspace? = null
+    private var indexGeneration = 0L
+    private var indexLoad: Future<*>? = null
+    private var indexing = false
+    private val sourceUpdates = linkedMapOf<String, String>()
+    private val indexAfterTyping = Runnable { indexEditedSources() }
+    private val quietDiagnostics = QuietDiagnostics()
+    private val diagnosticTick = Runnable { tickDiagnostics() }
+    private var diagnosticGeneration = 0L
+    private var diagnosticTask: Future<*>? = null
+    private var scanning = false
+    private var sourceError: ProjectCompileError? = null
     private var catalogState = LibraryCatalogState(catalogUrl = PackageManager.DEFAULT_CATALOG_URL)
     private var outbound: File? = null
     private var building = false
@@ -168,7 +190,7 @@ class MainActivity : ComponentActivity() {
         store = WorkspaceStore(this)
         delivery = ArchiveDelivery(this)
         packages = PackageManager(File(filesDir, "package-cache"))
-        sdkCompletionItems = SdkCatalog.toCompletionItems(SdkCatalog.loadFromAssets(this))
+        indexLoader = ProjectIndexLoader(applicationContext, packages)
         val savedCatalogUrl = getSharedPreferences("packages", MODE_PRIVATE)
             .getString("catalogUrl", PackageManager.DEFAULT_CATALOG_URL)
             ?.takeIf { it.isNotBlank() }
@@ -248,6 +270,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 refreshEditor()
+                reloadIndex(workspace)
             } else if (center.isVisible) refreshCenter()
         }
     }
@@ -259,6 +282,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         main.removeCallbacks(saveAfterTyping)
+        main.removeCallbacks(indexAfterTyping)
+        main.removeCallbacks(diagnosticTick)
+        indexLoad?.cancel(true)
+        indexWorker.shutdownNow()
+        diagnosticTask?.cancel(false)
         if (isFinishing) runScreen.stop() else runScreen.detachUi()
         io.shutdown()
         super.onDestroy()
@@ -348,7 +376,12 @@ class MainActivity : ComponentActivity() {
         }
         editorScreen.addView(breadcrumb, LinearLayout.LayoutParams(-1, -2))
 
-        editor = CodeEditor(this, ::onSourceEdit)
+        editor = CodeEditor(this, ::onSourceEdit).apply {
+            onCursorChanged = {
+                updateCompletions()
+                renderDiagnosticStatus()
+            }
+        }
         table = OperatorTableView(this, ::toggleTable) { value ->
             currentFile?.let { file ->
                 val before = file.text
@@ -393,6 +426,13 @@ class MainActivity : ComponentActivity() {
             }
         })
         editorScreen.addView(quickKeys, LinearLayout.LayoutParams(-1, dp(50)))
+        statusLine = label(size = 12f, color = Palette.muted).apply {
+            setPadding(dp(13), dp(4), dp(13), dp(4))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+        }
+        editorScreen.addView(statusLine, LinearLayout.LayoutParams(-1, -2))
         drawer = ProjectDrawer(
             this, ::newProject, { openTree.launch(null) }, { safely { switchWorkspace(it) } },
             { safely { openFile(it) } }, { createItem(directory = false) }, { createItem(directory = true) },
@@ -400,15 +440,17 @@ class MainActivity : ComponentActivity() {
             ::refreshCatalog, ::editCatalogUrl, ::installPackage, ::uninstallPackage,
         )
         drawer.updateCatalog(catalogState)
-        editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(73)))
+        editorScreen.addView(drawer, LinearLayout.LayoutParams(-1, dp(ProjectDrawer.COMPACT_DP)))
         editorScreen.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) drawer.containerHeightChanged(bottom - top)
         }
         setContentView(root)
     }
 
-    private fun onSourceEdit(value: String, edit: studio.nopen.editor.editor.TextEdit?) {
+    private fun onSourceEdit(value: String, edit: TextEdit?) {
         val file = currentFile ?: return
+        val previous = file.text
+        if (previous == value) return
         val changed = file.dirty
         file.text = value
         edit?.let(file.history::add)
@@ -421,9 +463,155 @@ class MainActivity : ComponentActivity() {
             if (saveError == null) reportFailure(failure)
             saveError = "Taslak diske yazılamadı. Metni korumak için yer açın veya kopyalayın."
         }
+        if (file.path.endsWith(".ns", ignoreCase = true)) {
+            enqueueSourceIndex(file)
+            queueDiagnostics(previous, value, edit)
+        } else if (file.path == ProjectManifest.FILE_NAME) {
+            active?.let(::reloadIndex)
+        }
         updateEditorActions()
         updateCompletions()
         if (changed != file.dirty) renderTabs()
+    }
+
+    private fun reloadIndex(workspace: Workspace) {
+        val switched = indexedWorkspace !== workspace
+        if (switched) {
+            indexedWorkspace = workspace
+            projectIndex = CompletionIndex(emptyList(), emptyList())
+            editor.setExtraSymbols(emptySet())
+        }
+        main.removeCallbacks(indexAfterTyping)
+        sourceUpdates.clear()
+        val root = workspace.availableRoot
+        val read = root?.let(workspace::sourceReader) ?: { _: String -> throw IOException("Dizin okunamadı.") }
+        val generation = ++indexGeneration
+        indexing = true
+        indexLoad?.cancel(true)
+        renderDiagnosticStatus()
+        indexLoad = indexWorker.submit {
+            val result = runCatching { indexLoader.load(root, read) }
+            main.post {
+                if (isDestroyed || active !== workspace || generation != indexGeneration) return@post
+                indexing = false
+                result.getOrNull()?.let {
+                    projectIndex = it.completions
+                    editor.setExtraSymbols(it.semanticNames)
+                    currentFile?.takeIf { file -> file.path.endsWith(".ns", ignoreCase = true) }?.let(::enqueueSourceIndex)
+                }
+                renderDiagnosticStatus()
+                updateCompletions()
+            }
+        }
+    }
+
+    private fun enqueueSourceIndex(file: OpenFile) {
+        sourceUpdates[file.path] = file.text
+        main.removeCallbacks(indexAfterTyping)
+        main.postDelayed(indexAfterTyping, 180L)
+    }
+
+    private fun indexEditedSources() {
+        val workspace = active ?: return
+        val updates = sourceUpdates.toMap()
+        sourceUpdates.clear()
+        val generation = indexGeneration
+        indexWorker.execute {
+            val models = updates.mapValues { (path, source) -> SourceSymbols(source, path) }
+            main.post {
+                if (isDestroyed || active !== workspace || generation != indexGeneration) return@post
+                for ((path, model) in models) {
+                    if (workspace.tabs[path]?.text?.let { it != updates[path] } != true) {
+                        projectIndex.replaceSource(path, model)
+                    }
+                }
+                updateCompletions()
+            }
+        }
+    }
+
+    private fun queueDiagnostics(previous: String, value: String, edit: TextEdit?) {
+        cancelDiagnostics()
+        if (edit != null) {
+            quietDiagnostics.edited(value, edit.start, edit.start + edit.inserted.length, SystemClock.uptimeMillis())
+        } else {
+            val start = previous.commonPrefixWith(value).length
+            val suffix = previous.substring(start).commonSuffixWith(value.substring(start)).length
+            quietDiagnostics.edited(value, start, value.length - suffix, SystemClock.uptimeMillis())
+        }
+        tickDiagnostics()
+    }
+
+    private fun cancelDiagnostics() {
+        main.removeCallbacks(diagnosticTick)
+        quietDiagnostics.clear()
+        diagnosticGeneration++
+        diagnosticTask?.cancel(false)
+        diagnosticTask = null
+        sourceError = null
+        scanning = false
+    }
+
+    private fun tickDiagnostics() {
+        val now = SystemClock.uptimeMillis()
+        if (quietDiagnostics.takeDue(now)) {
+            val workspace = active
+            val file = currentFile
+            val root = workspace?.availableRoot
+            if (workspace != null && root != null && file != null && !building && editorScreen.isVisible &&
+                !QuietDiagnostics.lineAt(file.text, editor.cursor).incomplete) {
+                val read = workspace.sourceReader(root)
+                val generation = diagnosticGeneration
+                val path = file.path
+                scanning = true
+                diagnosticTask = io.submit {
+                    val failure = runCatching {
+                        val input = buildInputs(root, workspace.external, read, path)
+                        val canonical = if (CanonicalCompilerCalls.available) CanonicalCompiler(applicationContext) else null
+                        compileProject(input, canonical?.let { it::compile })
+                    }.exceptionOrNull()
+                    main.post {
+                        if (isDestroyed || active !== workspace || currentFile !== file ||
+                            diagnosticGeneration != generation) return@post
+                        scanning = false
+                        sourceError = failure?.let {
+                            it as? ProjectCompileError ?: ProjectCompileError(path, 1, it.localizedMessage ?: "Tarama tamamlanamadı.")
+                        }
+                        renderDiagnosticStatus()
+                    }
+                }
+            }
+        }
+        val scheduled = quietDiagnostics.state as? QuietDiagnostics.State.Scheduled
+        if (scheduled != null) main.postDelayed(diagnosticTick, minOf(1_000L, (scheduled.dueAt - now).coerceAtLeast(1L)))
+        renderDiagnosticStatus()
+    }
+
+    private fun renderDiagnosticStatus() {
+        if (!::statusLine.isInitialized || !::editor.isInitialized) return
+        val file = currentFile?.takeIf { it.path.endsWith(".ns", ignoreCase = true) && editor.writable }
+        val activeLine = file?.let { QuietDiagnostics.lineAt(it.text, editor.cursor) }
+        val scheduled = quietDiagnostics.state as? QuietDiagnostics.State.Scheduled
+        val waiting = quietDiagnostics.state as? QuietDiagnostics.State.Waiting
+        val displayedError = sourceError?.takeIf { file != null }?.takeUnless { activeLine?.incomplete == true || quietDiagnostics.pending || scanning }
+        val fileError = displayedError?.takeIf { it.path == file?.path }
+        editor.showDiagnostic(fileError?.line)
+        statusLine.text = when {
+            file == null && indexing -> "Ortam hazırlanıyor · kütüphaneler indeksleniyor…"
+            file == null -> ""
+            activeLine?.incomplete == true -> "Satır ${activeLine.number} · Nokta bekleniyor"
+            waiting != null && activeLine?.number == waiting.line -> "Satır ${waiting.line} · Nokta bekleniyor"
+            scheduled != null -> {
+                val seconds = ((scheduled.dueAt - SystemClock.uptimeMillis() + 999) / 1000).coerceAtLeast(1)
+                "Satır ${scheduled.line} · Düzenleniyor, $seconds sn sonra taranacak"
+            }
+            scanning -> "Kaynak taranıyor…"
+            displayedError != null -> "${displayedError.path} · Satır ${displayedError.line} · ${displayedError.message}"
+            indexing -> "Ortam hazırlanıyor · kütüphaneler indeksleniyor…"
+            else -> ""
+        }
+        statusLine.setTextColor(if (displayedError != null && file != null) NopenSyntax.errorColor else Palette.muted)
+        statusLine.visibility = if (statusLine.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun updateCompletions() {
@@ -433,8 +621,7 @@ class MainActivity : ComponentActivity() {
             completionBar.visibility = View.GONE
             return
         }
-        val pkgExports = packages.cachedCompletionItems(workspace)
-        val suggestions = CodeCompletion.suggest(file.text, editor.cursor, sdkCompletionItems, pkgExports, limit = 10)
+        val suggestions = projectIndex.suggest(file.path, file.text, editor.cursor)
         completionRow.removeAllViews()
         if (suggestions.isEmpty()) {
             completionBar.visibility = View.GONE
@@ -474,6 +661,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshEditor() {
+        cancelDiagnostics()
         val workspace = active
         val file = currentFile
         workspaceTitle.text = runCatching { workspace?.manifest()?.name }.getOrNull() ?: workspace?.displayName.orEmpty()
@@ -490,10 +678,9 @@ class MainActivity : ComponentActivity() {
             if (path == null) emptySet() else OperatorTable.parse(workspace.sourceSnapshot(path)).aliases.keys
         }.getOrDefault(emptySet()) else emptySet()
         editor.setAliases(aliases)
-        val pkgSymbols = if (workspace != null && file?.path?.endsWith(".ns", ignoreCase = true) == true) {
-            packages.cachedExportNames(workspace)
-        } else emptySet()
-        editor.setExtraSymbols(pkgSymbols)
+        if (indexedWorkspace !== workspace && workspace != null) reloadIndex(workspace)
+        if (file?.path?.endsWith(".ns", ignoreCase = true) == true) enqueueSourceIndex(file)
+        renderDiagnosticStatus()
         quickKeys.visibility = if (file != null) View.VISIBLE else View.GONE
         updateCompletions()
         runButton.isEnabled = workspace != null && !building
@@ -916,7 +1103,10 @@ class MainActivity : ComponentActivity() {
                 result.fold(
                     onSuccess = { installed ->
                         safely { store.persist(workspaces.values, active) }
-                        refreshEditor()
+                        if (active === workspace) {
+                            reloadIndex(workspace)
+                            updateCompletions()
+                        }
                         drawer.updateCatalog(catalogState.copy(statusMessage = null))
                         val details = buildList {
                             add(installed.libRelativePath)
@@ -954,7 +1144,10 @@ class MainActivity : ComponentActivity() {
                 result.fold(
                     onSuccess = {
                         safely { store.persist(workspaces.values, active) }
-                        refreshEditor()
+                        if (active === workspace) {
+                            reloadIndex(workspace)
+                            updateCompletions()
+                        }
                         drawer.updateCatalog(catalogState)
                         Toast.makeText(this, "$packageId kaldırıldı.", Toast.LENGTH_SHORT).show()
                     },
@@ -970,6 +1163,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showProjectCenter() {
+        cancelDiagnostics()
         leaveCurrent()
         safely { store.persist(workspaces.values, active) }
         hideKeyboard()
@@ -1023,6 +1217,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runCurrent() {
+        cancelDiagnostics()
+        renderDiagnosticStatus()
         if (NativeCalls.available) {
             requestBuild(true)
             return
@@ -1039,6 +1235,8 @@ class MainActivity : ComponentActivity() {
     private fun requestBuild(run: Boolean, handoff: Boolean = false) = safely {
         val workspace = active ?: return@safely
         if (building) return@safely
+        cancelDiagnostics()
+        renderDiagnosticStatus()
         leaveCurrent()
         val input = try {
             buildInputs(workspace)
@@ -1249,6 +1447,7 @@ class MainActivity : ComponentActivity() {
         workspace.pathsChanged(path, result)
         selectFirstFile(workspace, listOfNotNull(workspace.activeFile) + workspace.tabPaths)
         workspace.markEdited()
+        reloadIndex(workspace)
         refreshEditor()
         store.persist(workspaces.values, active)
     }

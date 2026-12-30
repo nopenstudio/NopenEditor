@@ -9,6 +9,7 @@ internal data class CompletionItem(
     val insertText: String,
     val detail: String,
     val source: String,
+    val owner: String? = null,
 )
 
 internal object SdkCatalog {
@@ -167,33 +168,41 @@ internal object CodeCompletion {
         sdkItems: List<CompletionItem>,
         packageExports: List<CompletionItem> = emptyList(),
         limit: Int = 12,
+        context: List<String> = emptyList(),
+        symbols: List<CompletionItem> = emptyList(),
     ): List<CompletionItem> {
         val prefix = extractPrefix(text, cursor)
         val query = prefix.query.trim()
-        if (query.isEmpty()) return emptyList()
         val normalized = normalizeQuery(query)
-        val all = (packageExports + sdkItems).distinctBy { it.label }
+        val scoped = context.map(::normalizeQuery)
+        val explicitOwner = normalized.substringBeforeLast('.', "")
+        if (query.isEmpty() && scoped.isEmpty()) return emptyList()
+        val all = (symbols + packageExports + sdkItems).distinctBy { it.label to it.owner }
         val scored = all.mapNotNull { item ->
+            val owner = item.owner?.let(::normalizeQuery)
+            val contextRank = if (owner == null) scoped.size else scoped.indexOf(owner)
+            if (owner != null && contextRank == -1 && !(explicitOwner.isNotEmpty() && owner.startsWith(explicitOwner))) {
+                return@mapNotNull null
+            }
+            if (query.isEmpty() && owner == null && item !in symbols) return@mapNotNull null
             val labelNorm = normalizeQuery(item.label)
             val insertNorm = normalizeQuery(item.insertText)
             val tailNorm = normalizeQuery(item.label.substringAfterLast('.'))
-            val isKatDirective = item.insertText.startsWith("kat \"")
-            val isTemplate = item.label.endsWith("(Şablon)")
             val rank = when {
-                isKatDirective && "." !in normalized && labelNorm.startsWith(normalized) -> -2
-                isTemplate && "." !in normalized && labelNorm.startsWith(normalized) -> -1
+                item.insertText.startsWith("kat \"") && "." !in normalized && labelNorm.startsWith(normalized) -> -2
+                item.label.endsWith("(Şablon)") && "." !in normalized && labelNorm.startsWith(normalized) -> -1
                 labelNorm.startsWith(normalized) -> 0
                 insertNorm.startsWith(normalized) -> 1
                 tailNorm.startsWith(normalized) -> 2
                 labelNorm.contains(normalized) || insertNorm.contains(normalized) -> 3
                 else -> return@mapNotNull null
             }
-            rank to item
+            Triple(if (contextRank == -1) 0 else contextRank, rank, item)
         }
-        return scored
-            .sortedWith(compareBy<Pair<Int, CompletionItem>>({ it.first }, { it.second.label.length }, { it.second.label }))
+        return scored.sortedWith(compareBy({ it.first }, { it.second }, { it.third.label.length }, { it.third.label }))
+            .distinctBy { it.third.insertText }
             .take(limit)
-            .map { it.second }
+            .map { it.third }
     }
 
     private fun normalizeQuery(value: String): String = value

@@ -474,12 +474,10 @@ Java_studio_nopen_editor_runtime_NativeCalls_sdkCounts(JNIEnv *env, jobject targ
     return out;
 }
 
-JNIEXPORT jint JNICALL
-Java_studio_nopen_editor_compiler_CanonicalCompilerCalls_compile(JNIEnv *env, jobject target, jbyteArray directory) {
-    (void)target;
+static jint call_compiler(JNIEnv *env, jbyteArray directory, const char *symbol) {
     void *library = dlopen("libnopen_compiler.so", RTLD_NOW | RTLD_NOLOAD);
     if (!library) return -1;
-    int (*compile)(const char *) = (int (*)(const char *))dlsym(library, "nopen_android_compile");
+    int (*compile)(const char *) = (int (*)(const char *))dlsym(library, symbol);
     jsize size = (*env)->GetArrayLength(env, directory);
     char *path = calloc((size_t)size + 1, 1);
     jint result = -1;
@@ -490,4 +488,17 @@ Java_studio_nopen_editor_compiler_CanonicalCompilerCalls_compile(JNIEnv *env, jo
     free(path);
     dlclose(library);
     return result;
+}
+
+
+JNIEXPORT jint JNICALL
+Java_studio_nopen_editor_compiler_CanonicalCompilerCalls_compile(JNIEnv *env, jobject target, jbyteArray directory) {
+    (void)target;
+    return call_compiler(env, directory, "nopen_android_compile");
+}
+
+JNIEXPORT jint JNICALL
+Java_studio_nopen_editor_compiler_CanonicalCompilerCalls_inspectLibrary(JNIEnv *env, jobject target, jbyteArray directory) {
+    (void)target;
+    return call_compiler(env, directory, "nopen_android_inspect_library");
 }

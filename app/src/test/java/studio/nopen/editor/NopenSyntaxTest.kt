@@ -36,9 +36,9 @@ class NopenSyntaxTest {
         assertTrue(Kind.COMMENT to "// Topluyo bot v2" in pairs)
         assertTrue(Kind.KEYWORD to "kat" in pairs)
         assertTrue(Kind.STRING to "\"topluyo\"" in pairs)
-        assertTrue(Kind.VARIABLE to "Bot" in pairs)
+        assertTrue(Kind.OBJECT to "Bot" in pairs)
         assertTrue(Kind.KEYWORD to "oluştur" in pairs)
-        assertTrue(Kind.VARIABLE to "Yankı" in pairs)
+        assertTrue(Kind.OBJECT to "Yankı" in pairs)
         assertTrue(Kind.STRING to "\"ANAHTAR\"" in pairs)
         assertTrue(Kind.OPERATOR to ">>" in pairs)
         assertTrue(Kind.CALL_TARGET to "anahtar" in pairs)
@@ -46,7 +46,7 @@ class NopenSyntaxTest {
         assertTrue(Kind.CALL_TARGET to "kalp" in pairs)
         assertTrue(Kind.CALL_TARGET to "atışı" in pairs)
         assertTrue(Kind.NUMBER to "Doğru" in pairs)
-        assertTrue(Kind.VARIABLE to "Komut" in pairs)
+        assertTrue(Kind.OBJECT to "Komut" in pairs)
         assertTrue(Kind.KEYWORD to "Fiil" in pairs)
         assertTrue(Kind.CALL_TARGET to "çalış" in pairs)
         assertTrue(Kind.OPERATOR to "'daki" in pairs)
@@ -59,7 +59,7 @@ class NopenSyntaxTest {
     @Test fun highlightsQualifiedLocativeAndIleCallTargets() {
         val source = "İstek: Oturum, \"GET\", Adres >> HTTP'deki istek.\nSonuç: 30, 12 ile topla tut.\n\"Merhaba\" >> bas.\n\"Dünya\" >> yaz."
         val pairs = tokens(source)
-        assertTrue(Kind.VARIABLE to "HTTP" in pairs)
+        assertTrue(Kind.OBJECT to "HTTP" in pairs)
         assertTrue(Kind.OPERATOR to "'deki" in pairs)
         assertTrue(Kind.CALL_TARGET to "istek" in pairs)
         assertTrue(Kind.OPERATOR to "ile" in pairs)
@@ -90,8 +90,8 @@ class NopenSyntaxTest {
         assertEquals(
             listOf(
                 Kind.VARIABLE to "özetoluştur",
-                Kind.VARIABLE to "Doğruluk",
-                Kind.VARIABLE to "Ekran",
+                Kind.OBJECT to "Doğruluk",
+                Kind.OBJECT to "Ekran",
                 Kind.OPERATOR to "’daki",
                 Kind.CALL_TARGET to "gönder",
             ),
@@ -110,6 +110,26 @@ class NopenSyntaxTest {
         // Brace inside string must not match
         val insideStringIdx = source.indexOf("\"{") + 1
         assertNull(NopenSyntax.findMatchingBrace(source, insideStringIdx))
+    }
+
+    @Test fun carbonPaletteKeepsStructureNeutralAndDistinguishesSemanticRoles() {
+        val source = "Pencere oluştur Ana: { Fiil oluştur çalış: Tam Sayı Değer { [1, (2)] >> yaz. } }"
+        val colored = NopenSyntax.tokenize(source).groupBy { source.substring(it.start, it.end) }
+        for (char in "{}[]().:,") {
+            val token = colored.getValue(char.toString()).first()
+            assertEquals(Kind.DELIMITER, token.kind)
+            assertNull(NopenSyntax.colorFor(token.kind))
+        }
+        fun color(word: String) = NopenSyntax.colorFor(colored.getValue(word).first().kind)
+        assertEquals(0xFF0B0B0D.toInt(), NopenSyntax.backgroundColor)
+        assertEquals(0xFFD4D4D8.toInt(), NopenSyntax.textColor)
+        for (operator in listOf("oluştur", "Fiil", ">>")) assertEquals(0xFFFF6B9D.toInt(), color(operator))
+        for (name in listOf("Pencere", "Ana", "Değer")) assertEquals(0xFF7DD3FC.toInt(), color(name))
+        for (verb in listOf("çalış", "yaz")) assertEquals(0xFF5EEAD4.toInt(), color(verb))
+        for (type in listOf("Tam", "Sayı")) assertEquals(0xFFC084FC.toInt(), color(type))
+        assertEquals(0xFFFB7185.toInt(), NopenSyntax.errorColor)
+        assertEquals(Kind.OBJECT to "Komut", tokens("Komut oluştur Durum.").first())
+        assertEquals(Kind.TYPE to "Komut", tokens("Fiil oluştur işle: Komut İş {}").first { it.second == "Komut" })
     }
 
     private fun tokens(source: String) = NopenSyntax.tokenize(source).map {
