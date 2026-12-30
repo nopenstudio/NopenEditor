@@ -103,8 +103,8 @@ internal class PackageManager(
             PackageValidation.requireSafeUrl(manifestUri.toString(), allowInsecureHttpForTest)
             val rawManifest = downloadBounded(manifestUri, MAX_JSON_BYTES).toString(Charsets.UTF_8)
             val parsed = PackageValidation.parsePackageManifest(rawManifest)
-            if (parsed.id != id || parsed.sha256 != expectedSha) {
-                throw PackageSecurityException("Paket manifesti ($id) katalog SHA-256/kimlik bilgisiyle uyuşmuyor.")
+            if (parsed.id != id || parsed.version != pkg.version || parsed.sha256 != expectedSha) {
+                throw PackageSecurityException("Paket manifesti ($id) katalog kimliği, sürümü veya SHA-256 özetiyle uyuşmuyor.")
             }
             cacheManifest(id, pkg.version, rawManifest)
             parsed
@@ -350,7 +350,7 @@ internal class PackageManager(
     }
 
     companion object {
-        const val DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index.json"
+        const val DEFAULT_CATALOG_URL = "https://raw.githubusercontent.com/nopenstudio/ns-packages/main/index-v2.json"
         private const val MAX_JSON_BYTES = 1024 * 1024
         private const val MAX_REDIRECTS = 5
         private const val TIMEOUT_MS = 15_000

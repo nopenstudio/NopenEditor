@@ -86,7 +86,7 @@ internal val api35Examples = listOf(
                 "Bot durumunu gösterir" >> açıklama.
                 Fiil oluştur çalış: { "Aktifim! NopenScript v2." >> bu'daki yanıtla. }
             }
-            { Olay: >> adım. Olay = "hazır" ise { >> hazır. } (Kutu, "durum" >> Durum'daki uygun mu) = 1 ise { >> Durum'daki çalış. } Olay = "komut:kapat" ise { >> durdur. } (>> aktif mi) = 1 ise tekrarla. }
+            { Olay: >> adım. Olay = "hazır" ise { >> hazır. } (Kutu, "durum" >> Durum'daki uygun mu) = 1 ise { >> Durum'daki çalış. } (>> aktif mi) = 1 ise tekrarla. }
         }
     """.trimIndent() + "\n"),
     BclExample("Arayüz Pencere Şablonu (arayüz.nbl)", "Arayüz Pencere", """

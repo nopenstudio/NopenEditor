@@ -4,7 +4,7 @@ Android için resmi **Nopen Editor** (`studio.nopen.editor`) ve **Nopen Runtime*
 
 > **Kodlama Tertibi ve Yapay Zekâ Kılavuzu:** Bu depodaki tüm şablonlar, SDK katalogları ve katkılar [AGENTS.md](AGENTS.md) içindeki **NopenScript v2 Dil Anayasası**'na (küçük harfli gömülü operatörler `oluştur`/`ise`/`değil`/`tekrarla`/`tut`/`sil`/`ile`/`kat`, Büyük harfli Şablon/Nesne adları, küçük harfli boşluklu Türkçe fiiller, eksiksiz Türkçe karakter, alt çizgisiz yüzey, `--katı` modu) uymak zorundadır. CI üzerinde `python3 scripts/ns-style-check.py` çalışır.
 
-## Öne Çıkan Özellikler (`v0.5.0-alpha`)
+## Öne Çıkan Özellikler (`v0.5.0-alpha` kaynak adayı)
 
 - **NopenScript v2 (`--katı`) Sözdizimi & Hızlı Tuş Çubuğu:**
   - Tek geçişli, deterministik token tarayıcı ([`NopenSyntax.kt`](app/src/main/java/studio/nopen/editor/editor/NopenSyntax.kt)) ile v2 operatörleri (`kat`, `oluştur`, `Fiil oluştur`, `ise`, `değil`, `tekrarla`, `tut`, `sil`, `ile`, `>>`), Büyük harfli Şablon/Nesne adları ve küçük harfli fiiller ayrı semantik rollerle vurgulanır.
@@ -17,9 +17,13 @@ Android için resmi **Nopen Editor** (`studio.nopen.editor`) ve **Nopen Runtime*
   - `SSLEngine` / `X509TrustManager` JNI köprüsü ([`tls_android_jni.c`](shared/src/main/cpp/tls_android_jni.c), [`AndroidTlsBridge.kt`](shared/src/main/java/studio/nopen/editor/runtime/AndroidTlsBridge.kt)): TLS 1.2/1.3, zorunlu SNI, X.509/alan adı doğrulaması, `F1`/`F2`/`F3`/`F8` korumaları ve `■ Durdur` ile `cancel_flag` anında iptal.
   - Arka planda kesintisiz yürütme için ön plan hizmeti (Foreground Service) desteği.
 - **`Kütüphaneler` (`.nbl` Paket Yöneticisi) & Şablon/Fiil Tamamlaması:**
-  - Varsayılan katalog [`nopenstudio/ns-packages`](https://github.com/nopenstudio/ns-packages) (`index.json`), çevrimdışı önbellek, `minOsApi` uyumluluk denetimi, yalnızca HTTPS, disk yazımı öncesi SHA-256 doğrulama, `libs/<id>.nbl` + `nopen.project.json` bağımlılık/politika kaydı.
+  - Varsayılan katalog [`index-v2.json`](https://github.com/nopenstudio/ns-packages/blob/main/index-v2.json). Editor HTTPS üzerinden indirir, `minOsApi` uyumluluğunu ve SHA-256 özetini doğrular, sonra `libs/<id>.nbl` ile `nopen.project.json` kayıtlarını yazar.
   - `.nbl` manifestlerinden gelen hem fiil hem **şablon** (`Bot`, `Komut`, `Zamanlayıcı`, `Duyuru`, `Pencere`, `Kart`, `Düğme` vb.) kod tamamlamaları ve `kat "topluyo".` yönlendirmesi.
   - Proje Merkezi'nde hazır 14 satırlık **Topluyo Bot v2 Şablonu**, `arayüz.nbl` Pencere şablonu ve NopenScript v2 `--katı` eğitimi.
+
+Topluyo projesinde önce **Kütüphaneler** sekmesinden `topluyo-bot` 2.0.0 paketini ekleyin. Şablon dosyası modülü `kat "topluyo".` ile açar. Çalıştırırken `topluyo.com:443` için `os:ag` iznini seçin. [Topluyo SDK kılavuzu](https://github.com/nopenstudio/topluyo-ns)
+
+Kurulabilir Android sürümleri [Releases](https://github.com/nopenstudio/NopenEditor/releases) sayfasında yer alır. Mevcut kurulumun üzerine güncellemede uygulama kimliği ve APK imza sertifikası eşleşmelidir.
 
 ## Derleme ve Doğrulama
 
