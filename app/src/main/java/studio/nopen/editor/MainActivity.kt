@@ -567,10 +567,12 @@ class MainActivity : ComponentActivity() {
                 val source = file.text
                 scanning = true
                 diagnosticTask = io.submit {
-                    val scan = runCatching {
-                        val input = buildInputs(root, workspace.external, read, path)
+                    val snapshot = runCatching { buildInputs(root, workspace.external, read, path) }
+                    val failure = snapshot.mapCatching { input ->
                         val canonical = if (CanonicalCompilerCalls.available) CanonicalCompiler(applicationContext) else null
                         compileProject(input, canonical?.let { it::compile })
+                    }.exceptionOrNull()
+                    val unused = snapshot.getOrNull()?.let { input ->
                         val librarySource = path != input.manifest.entry &&
                             path.substringBeforeLast('/', "") == input.manifest.libsDir.takeUnless { it == "." }.orEmpty()
                         val aliases = runCatching { input.mobileTable().aliases.keys }.getOrDefault(emptySet())
@@ -580,8 +582,8 @@ class MainActivity : ComponentActivity() {
                         if (isDestroyed || active !== workspace || currentFile !== file ||
                             diagnosticGeneration != generation) return@post
                         scanning = false
-                        scan.getOrNull()?.let(editor::showUnusedSymbols)
-                        sourceError = scan.exceptionOrNull()?.let {
+                        unused?.let(editor::showUnusedSymbols)
+                        sourceError = failure?.let {
                             it as? ProjectCompileError ?: ProjectCompileError(path, 1, it.localizedMessage ?: "Tarama tamamlanamadı.")
                         }
                         renderDiagnosticStatus()
