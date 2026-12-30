@@ -89,7 +89,7 @@ object BackgroundRuntimeHost {
             ticket = generation
         }
 
-        if (permitsBackground(newRequest)) {
+        if (newRequest.allowBackground) {
             NopenBackgroundService.start(ctx, newRequest.relativePath, statusTextFor(Phase.CHECKING_SOURCE))
         }
 
@@ -173,7 +173,7 @@ object BackgroundRuntimeHost {
                         target = observer
                         activeCtx = appContext
                         path = request?.relativePath.orEmpty()
-                        backgroundAllowed = request?.let(::permitsBackground) == true
+                        backgroundAllowed = request?.allowBackground == true
                         shouldStopService = !isActivePhase(next)
                     }
                     if (activeCtx != null && backgroundAllowed) {
@@ -293,11 +293,6 @@ object BackgroundRuntimeHost {
             appContext = null
         }
     }
-
-    private fun permitsBackground(request: NopenRuntimeBridge.Request): Boolean =
-        request.allowBackground && request.bytecode?.let { app ->
-            AppPolicyInspector.inspectAll(app, request.libraries).any { it.nominal == "android:arkaplan" }
-        } == true
 
     private fun statusTextFor(phase: Phase): String = when (phase) {
         Phase.CHECKING_SOURCE -> "Kaynak denetleniyor"

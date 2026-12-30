@@ -31,7 +31,7 @@ class BackgroundExecutionTest {
         try {
             val activity = controller.get()
             val runScreen = RunScreen(activity, fakeBridge, {}, { _, _ -> })
-            runScreen.start(NopenRuntimeBridge.Request("bot-proj", "src/bot.ns", "bot"), showController = false)
+            runScreen.start(NopenRuntimeBridge.Request("bot-proj", "src/bot.ns", "bot", allowBackground = true), showController = false)
             shadowOf(activity.mainLooper).idle()
 
             assertTrue("Session must be active after start", BackgroundRuntimeHost.isActive)
@@ -82,7 +82,7 @@ class BackgroundExecutionTest {
         val app = RuntimeEnvironment.getApplication()
         val fakeBridge = FakeLongRunningBridge()
         val runScreen = RunScreen(app, fakeBridge, {}, { _, _ -> })
-        runScreen.start(NopenRuntimeBridge.Request("job-proj", "src/job.ns", "job"), showController = false)
+        runScreen.start(NopenRuntimeBridge.Request("job-proj", "src/job.ns", "job", allowBackground = true), showController = false)
         shadowOf(app.mainLooper).idle()
         assertTrue(BackgroundRuntimeHost.isActive)
 
@@ -95,6 +95,17 @@ class BackgroundExecutionTest {
         val stoppedService = shadowOf(app).nextStoppedService
         assertNotNull("NopenBackgroundService must be stopped upon completion", stoppedService)
         assertEquals(NopenBackgroundService::class.java.name, stoppedService.component?.className)
+    }
+
+    @Test fun foregroundServiceStaysOffWithoutBackgroundConsent() {
+        val app = RuntimeEnvironment.getApplication()
+        val bridge = FakeLongRunningBridge()
+        val runScreen = RunScreen(app, bridge, {}, { _, _ -> })
+        runScreen.start(NopenRuntimeBridge.Request("local", "src/main.ns", ""), showController = false)
+        shadowOf(app.mainLooper).idle()
+
+        assertTrue(BackgroundRuntimeHost.isActive)
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     private class FakeLongRunningBridge : NopenRuntimeBridge {
