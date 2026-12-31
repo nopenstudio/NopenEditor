@@ -20,7 +20,7 @@ import sys
 from zipfile import ZipFile
 
 path = sys.argv[1]
-with ZipFile(path) as apk:
+with ZipFile(path, metadata_encoding="utf-8") as apk:
     entries = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
     for abi in ("arm64-v8a", "x86_64"):
         assert f"lib/{abi}/libnopen_runtime.so" in entries, f"missing {abi} runtime"
