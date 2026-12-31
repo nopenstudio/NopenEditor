@@ -11,4 +11,4 @@ python3 scripts/android-host-manifest.py "$destination"
     --native-import "Android.bildirim temizle" nopen.android "bildirim temizle" \
     --native-import "Android.özel oku" nopen.android "özel oku" \
     --native-import "Android.özel yaz" nopen.android "özel yaz" \
-    --export gönder --export kaldır --export "tümünü temizle" --export "özel oku" --export "özel yaz"
+    --export gönder --export "bildirim gönder" --export kaldır --export "tümünü temizle" --export "özel oku" --export "özel yaz"

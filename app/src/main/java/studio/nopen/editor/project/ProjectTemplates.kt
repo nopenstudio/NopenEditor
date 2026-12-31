@@ -120,7 +120,7 @@ internal val api35Examples = listOf(
                 "Bildirim gönder" >> metin.
                 Birincil >> rol.
                 Fiil oluştur tıkla: {
-                    Sonuç: "Nopen", "Bildirim hazır.", "Örnek", "örnek", 0, 0 >> Bildirim'deki gönder.
+                    Sonuç: "Nopen", "Bildirim hazır.", "Örnek", "örnek", 0, 0 >> bildirim gönder.
                     Sonuç = 1 ise { "Bildirim gönderildi" >> bu'daki metin. }
                     Sonuç = 0 ise { "Bildirim izni gerekli" >> bu'daki metin. }
                 }

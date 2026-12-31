@@ -2,6 +2,10 @@ Fiil oluştur gönder: Yazı Başlık, Yazı İleti, Yazı Küme, Yazı Kimlik, 
     (Başlık, İleti, Küme, Kimlik, Ses, Titreşim >> Android'deki bildirim gönder) tut.
 }
 
+Fiil oluştur bildirim gönder: Yazı Başlık, Yazı İleti, Yazı Küme, Yazı Kimlik, Tam Ses, Tam Titreşim {
+    (Başlık, İleti, Küme, Kimlik, Ses, Titreşim >> Android'deki bildirim gönder) tut.
+}
+
 Fiil oluştur kaldır: Yazı Kimlik {
     (Kimlik >> Android'deki bildirim temizle) tut.
 }
