@@ -120,9 +120,10 @@ internal static partial class ProjectCli
             if (!libOutputs.Contains(realNbl, StringComparer.Ordinal)) libOutputs.Add(realNbl);
             foreach (var exportName in catalog.Exports.Keys.OrderBy(k => k, StringComparer.Ordinal))
             {
-                entryImports.Add(new ImportSelection(1, $"{catalog.Module}.{exportName}", catalog.Module, exportName));
-                if (catalog.Module == "bildirim" && exportName.Contains(' '))
-                    entryImports.Add(new ImportSelection(1, exportName, catalog.Module, exportName));
+                var alias = catalog.Module == "bildirim" && exportName.Contains(' ')
+                    ? exportName
+                    : $"{catalog.Module}.{exportName}";
+                entryImports.Add(new ImportSelection(1, alias, catalog.Module, exportName));
             }
         }
     }
