@@ -16,10 +16,11 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
 import androidx.annotation.Keep
+import studio.nopen.editor.runtime.AndroidScriptHost
 
 @Keep
 private object NativeDocument {
-    external fun open(app: ByteArray, libraries: Array<ByteArray>): Long
+    external fun open(app: ByteArray, libraries: Array<ByteArray>, host: AndroidScriptHost?): Long
     external fun surface(handle: Long, surface: Surface?, width: Int, height: Int, density: Float): Int
     external fun frame(handle: Long, time: Long): Long
     external fun input(handle: Long, action: Int, x: Float, y: Float, key: Int, text: ByteArray?): Int
@@ -33,9 +34,13 @@ class NopenDocumentView(
     context: Context,
     app: ByteArray,
     libraries: List<ByteArray>,
+    projectId: String? = null,
+    allowNotifications: Boolean = false,
     private val report: (String) -> Unit,
 ) : SurfaceView(context), SurfaceHolder.Callback, AutoCloseable {
-    private var handle = NativeDocument.open(app, libraries.toTypedArray())
+    private var handle = NativeDocument.open(app, libraries.toTypedArray(), projectId?.let {
+        AndroidScriptHost(context.applicationContext, it, allowNotifications)
+    })
     private var active = false
     private var bound = false
     private var textFocused = false

@@ -36,6 +36,9 @@ with ZipFile(path) as apk:
         assert "os.ucbirim" in providers and len(providers["os.ucbirim"]) == 7
         assert "os.us" in providers and len(providers["os.us"]) == 12
         assert all(f"assets/nopen-sdk/{provider}.npm2" in apk.namelist() for provider in providers)
+        for name in ("arayüz.nbl", "bildirim.nbl", "nopen.ui.tree.npm2", "nopen.android.npm2", "arayuz.ns"):
+            assert apk.getinfo(f"assets/nopen-sdk/{name}").file_size > 0, name
+        print("APK_BUILTIN_LIBRARIES PASS arayüz.nbl bildirim.nbl")
         print("APK_SDK PASS providers=20 verbs=273")
     for name in entries:
         elf = apk.read(name)

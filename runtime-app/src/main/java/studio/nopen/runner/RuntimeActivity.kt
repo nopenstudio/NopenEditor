@@ -283,7 +283,10 @@ class RuntimeActivity : ComponentActivity() {
     ) {
         val policies = AppPolicyInspector.inspectAll(loaded.app, loaded.libraries).map { it.nominal }.toSet()
         if ("ne:ekran" in policies) {
-            showDocument(loaded)
+            confirmOptionalPolicy("android:bildirim" in policies, "Sistem bildirimleri",
+                "Bu paket Android bildirimleri göndermek istiyor.") { notifications ->
+                withNotificationPermission(notifications) { allowed -> showDocument(loaded, app.uri.toString(), allowed) }
+            }
             return
         }
         confirmOptionalPolicy("android:arkaplan" in policies, "Arka planda çalıştır",
@@ -344,11 +347,11 @@ class RuntimeActivity : ComponentActivity() {
         )
     }
 
-    private fun showDocument(files: PackageFiles) {
+    private fun showDocument(files: PackageFiles, projectId: String, notifications: Boolean) {
         closeDocument()
         session.stop()
         val fallback = label("Ekran hazırlanıyor…", size = 14f, color = Palette.muted)
-        val view = NopenDocumentView(this, files.app, files.libraries) {
+        val view = NopenDocumentView(this, files.app, files.libraries, projectId, notifications) {
             fallback.text = it
             fallback.visibility = View.VISIBLE
         }

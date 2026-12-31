@@ -147,21 +147,8 @@ class NativeNopenRuntime(
             }
         }
 
-        override fun androidCall(operation: Int, arguments: Array<ByteArray>, options: Int): ByteArray {
-            val host = androidHost ?: return byteArrayOf()
-            val values = arguments.map { it.toString(Charsets.UTF_8) }
-            return runCatching {
-                when (operation) {
-                    0 -> result(host.post(values[0], values[1], values[2], values[3], options and 1 != 0, options and 2 != 0))
-                    1 -> result(host.clear(values[0]))
-                    2 -> host.read(values[0]).toByteArray(Charsets.UTF_8)
-                    3 -> result(host.store(values[0], values[1]))
-                    else -> byteArrayOf()
-                }
-            }.getOrDefault(byteArrayOf())
-        }
-
-        private fun result(ok: Boolean): ByteArray = byteArrayOf(if (ok) 1 else 0)
+        override fun androidCall(operation: Int, arguments: Array<ByteArray>, options: Int): ByteArray =
+            androidHost?.androidCall(operation, arguments, options) ?: byteArrayOf()
 
         override fun output(bytes: ByteArray) = lock.withLock {
             if (!stopped) listener.onOutput(ConsoleLine(bytes.toString(Charsets.UTF_8)))

@@ -312,6 +312,9 @@ internal class ProjectDrawer(
             else -> "Katalog henüz yüklenmedi · NopenOS API ${SdkCatalog.CURRENT_OS_API}"
         }
         note(sourceBadge, Palette.muted)
+        studio.nopen.editor.project.BuiltInLibraries.available(context.assets).forEach { name ->
+            note("$name.nbl · Yerleşik", Palette.text)
+        }
         catalogState.statusMessage?.let { note(it, Palette.errorText) }
         if (active == null) {
             note("Paket kurmak için önce bir proje açın.")

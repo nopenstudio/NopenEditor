@@ -25,5 +25,6 @@
     <Compile Include="$(AdaptedProjectCli)" />
     <Compile Include="$(AdaptedAppIr)" />
     <Compile Include="$(AdaptedUnicode)" />
+    <Compile Include="$(DocumentCompiler)" />
   </ItemGroup>
 </Project>

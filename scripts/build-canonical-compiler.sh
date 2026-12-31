@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 ./scripts/sync-runtime.sh
+./scripts/sync-android-ui.sh
 dotnet_bin="${DOTNET_BIN:-dotnet}"
 work="$PWD/app/build/canonical"
 upstream="$PWD/.nopenscript/Compiler"
@@ -27,7 +28,7 @@ for original, android in (
     ("var nativeManifests = new List<string>();", "var nativeManifests = new List<string>(sdk.Manifests);"),
     ("var hostRefs = new List<HostRefSelection>();", "var hostRefs = new List<HostRefSelection>(sdk.HostRefs);"),
     ("CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports,",
-     "CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports.Concat(sdk.Imports).ToArray(),"),
+     "CompilationProviders.Resolve(appModule, libOutputs, nativeManifests, entryImports.Concat(sdk.EntryImports).ToArray(),"),
     ("AppEmitter.Write(stream, compiledLib.Program!, libSrc, modName)",
      "AppEmitter.Write(stream, CompactSdkReferences(compiledLib.Program!), libSrc, modName)"),
     ("AppEmitter.Write(stream, compiled.Program!, entrySrc, appModule)",
@@ -82,6 +83,13 @@ sdk="$PWD/shared/src/main/cpp/nopenos/sdk"
 rm -rf "$work/assets/nopen-sdk"
 mkdir -p "$work/assets/nopen-sdk"
 cp "$sdk"/api4.editor.json "$sdk"/os.*.npm2 "$work/assets/nopen-sdk/"
+engine="$PWD/.android-ui/engine"
+make -C "$engine" -j2 "NOPEN_SCRIPT=$PWD/.nopenscript" "DOTNET=$dotnet_bin" arayuz
+ui="$work/assets/nopen-sdk"
+cp "$engine/build/arayüz.nbl" "$engine/build/nopen.ui.tree.npm2" "$engine/ui/script/arayuz.ns" "$ui/"
+NOPEN_COMPILER_DLL="$engine/build/compiler/Nopen.Compiler.dll" DOTNET_BIN="$dotnet_bin" \
+    ./scripts/build-android-host-library.sh "$ui"
+rm "$ui/android_host_manifest.h"
 build_unicode() {
     local rid="$1" compiler="$2" archiver="$3"
     mkdir -p "$work/unicode/$rid"
@@ -98,6 +106,7 @@ publish() {
     "$dotnet_bin" publish "$work/Nopen.Android.Compiler.csproj" -c Release -r "$rid" \
         "-p:UpstreamCompiler=$upstream" "-p:AdaptedProjectCli=$work/ProjectCli.cs" "-p:AdaptedAppIr=$work/AppIr.cs" \
         "-p:AdaptedUnicode=$work/Unicode15.cs" "-p:UnicodeLibrary=$work/unicode/$rid/libnopen_unicode.a" \
+        "-p:DocumentCompiler=$engine/tools/document/DocumentCompiler.cs" \
         "-p:RuntimeFrameworkVersion=$version" -o "$work/publish/$rid" "$@"
 }
 if [[ "${1:-}" == "--host" ]]; then

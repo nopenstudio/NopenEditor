@@ -5,10 +5,14 @@
 #include <stdlib.h>
 #include "nopenui/android.h"
 #include "nopenui/modern.h"
+#include "android_script_host.h"
 
 typedef struct {
     nui_document *document;
     nui_android *renderer;
+    android_script_host script;
+    jobject callbacks;
+    JNIEnv *env;
 } android_document;
 
 static android_document *from_handle(jlong handle)
@@ -16,12 +20,21 @@ static android_document *from_handle(jlong handle)
     return (android_document *)(intptr_t)handle;
 }
 
-static void close_document(android_document *host)
+static void close_document(JNIEnv *env, android_document *host)
 {
     if (!host) return;
     nui_android_destroy(host->renderer);
     nui_document_close(host->document);
+    if (host->callbacks) (*env)->DeleteGlobalRef(env, host->callbacks);
     free(host);
+}
+
+static bool configure_document(nopen_runtime_t *runtime, void *context)
+{
+    android_document *host = context;
+    if (!host->callbacks) return true;
+    return nopen_embed_allow_policy(runtime, "android", "bildirim", 1) &&
+        android_script_register(runtime, &host->script, host->env, host->callbacks);
 }
 
 static nui_document_package copy_package(JNIEnv *env, jbyteArray value)
@@ -36,7 +49,8 @@ static nui_document_package copy_package(JNIEnv *env, jbyteArray value)
 }
 
 JNIEXPORT jlong JNICALL
-Java_studio_nopen_editor_ui_NativeDocument_open(JNIEnv *env, jobject target, jbyteArray app, jobjectArray libraries)
+Java_studio_nopen_editor_ui_NativeDocument_open(JNIEnv *env, jobject target, jbyteArray app,
+                                               jobjectArray libraries, jobject callbacks)
 {
     (void)target;
     jsize count = (*env)->GetArrayLength(env, libraries);
@@ -50,7 +64,13 @@ Java_studio_nopen_editor_ui_NativeDocument_open(JNIEnv *env, jobject target, jby
     }
     android_document *host = NULL;
     if (!(*env)->ExceptionCheck(env)) host = calloc(1, sizeof(*host));
-    bool ready = host && nui_document_open_memory(main, dependencies, (size_t)count, &host->document, NULL, 0) == NUI_OK;
+    if (host) {
+        host->env = env;
+        if (callbacks) host->callbacks = (*env)->NewGlobalRef(env, callbacks);
+    }
+    bool ready = host && (!callbacks || host->callbacks) &&
+        nui_document_open_hosted(main, dependencies, (size_t)count, configure_document, host,
+                                 &host->document, NULL, 0) == NUI_OK;
     for (jsize i = 0; i < count; i++) free((void *)dependencies[i].bytes);
     free((void *)main.bytes);
     if (ready) {
@@ -58,7 +78,7 @@ Java_studio_nopen_editor_ui_NativeDocument_open(JNIEnv *env, jobject target, jby
             nui_android_create(host->document, "/system/fonts/Roboto-Regular.otf", &host->renderer) == VK_SUCCESS;
     }
     if (ready) return (jlong)(intptr_t)host;
-    close_document(host);
+    close_document(env, host);
     return 0;
 }
 
@@ -118,7 +138,6 @@ Java_studio_nopen_editor_ui_NativeDocument_scroll(JNIEnv *env, jobject target, j
 JNIEXPORT void JNICALL
 Java_studio_nopen_editor_ui_NativeDocument_close(JNIEnv *env, jobject target, jlong handle)
 {
-    (void)env;
     (void)target;
-    close_document(from_handle(handle));
+    close_document(env, from_handle(handle));
 }

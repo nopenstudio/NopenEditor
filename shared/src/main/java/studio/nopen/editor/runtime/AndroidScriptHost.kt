@@ -15,6 +15,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.ContextCompat
+import androidx.annotation.Keep
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -22,6 +23,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+@Keep
 internal class AndroidScriptHost(
     private val context: Context,
     projectId: String,
@@ -31,6 +33,18 @@ internal class AndroidScriptHost(
         .digest(projectId.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val store = PrivateProjectStore(context, namespace)
+
+    fun androidCall(operation: Int, arguments: Array<ByteArray>, options: Int): ByteArray = runCatching {
+        val values = arguments.map { it.toString(Charsets.UTF_8) }
+        fun result(ok: Boolean): ByteArray = byteArrayOf(if (ok) 1 else 0)
+        when (operation) {
+            0 -> result(post(values[0], values[1], values[2], values[3], options and 1 != 0, options and 2 != 0))
+            1 -> result(clear(values[0]))
+            2 -> read(values[0]).toByteArray(Charsets.UTF_8)
+            3 -> result(store(values[0], values[1]))
+            else -> byteArrayOf()
+        }
+    }.getOrDefault(byteArrayOf())
 
     fun post(title: String, body: String, group: String, id: String, sound: Boolean, vibration: Boolean): Boolean {
         val notifications = manager ?: return false

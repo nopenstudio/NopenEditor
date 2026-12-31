@@ -4,7 +4,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${NOPEN_COMPILER_DLL:?Set the canonical NopenScript compiler assembly}"
 destination="${1:-build/android-host}"
 python3 scripts/android-host-manifest.py "$destination"
-dotnet "$NOPEN_COMPILER_DLL" compile shared/src/main/nopenscript/bildirim.ns --katı \
+"${DOTNET_BIN:-dotnet}" "$NOPEN_COMPILER_DLL" compile shared/src/main/nopenscript/bildirim.ns --katı \
     -o "$destination/bildirim.nbl" --module bildirim \
     --native-manifest "$destination/nopen.android.npm2" \
     --native-import "Android.bildirim gönder" nopen.android "bildirim gönder" \
