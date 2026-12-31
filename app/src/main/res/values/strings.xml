@@ -5,4 +5,5 @@
     <string name="save_source">Kaydet</string>
     <string name="save_copy">Kopya kaydet</string>
     <string name="project_console_permission">Bu proje için Konsol API izni</string>
+    <string name="nopenui_open_failed">NopenUI paketi veya cihaz yazı tipi açılamadı.</string>
 </resources>

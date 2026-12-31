@@ -1437,7 +1437,7 @@ class MainActivity : ComponentActivity() {
             status.visibility = View.VISIBLE
         }
         if (!view.opened) {
-            status.text = "NopenUI paketi veya cihaz yazı tipi açılamadı."
+            status.text = getString(R.string.nopenui_open_failed)
             status.visibility = View.VISIBLE
         }
         val panel = FrameLayout(this).apply {
