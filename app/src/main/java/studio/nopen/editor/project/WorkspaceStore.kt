@@ -215,6 +215,7 @@ internal class WorkspaceStore(private val context: Context) {
                 initialSource ?: "// ${manifest.name}\n\"Merhaba, Nopen!\" tut.\n// Girdi denemesi için: satıroku.", "",
             )
             listOf("libs", "assets", "build").forEach { root.createDirectory(it) }
+            if (initialSource != null) BuiltInLibraries.install(root, context.assets, initialSource)
             Files.move(staging.toPath(), File(projects, name).toPath())
         } finally {
             // This directory belongs to this create operation and has never been published.

@@ -20,8 +20,8 @@ android {
         applicationId = "studio.nopen.editor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.5.2-alpha"
+        versionCode = 12
+        versionName = "0.6.0-alpha"
     }
 
     if (withCanonical) {

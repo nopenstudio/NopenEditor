@@ -17,6 +17,15 @@ fi
 "$cmake_bin" -S shared/src/main/cpp -B "$build" -DCMAKE_BUILD_TYPE=Release "${generator[@]}"
 "$cmake_bin" --build "$build" --target nopen_jni --parallel 2
 cp app/build/canonical/publish/linux-x64/libnopen_compiler.so "$build/"
+engine="$PWD/.android-ui/engine"
+make -C "$engine" -j2 "NOPEN_SCRIPT=$PWD/.nopenscript" "DOTNET=$dotnet_bin" \
+    "$engine/build/libnopenui_script.a" "$engine/build/libnopenui.a"
+python3 scripts/android-host-manifest.py "$build/document-host"
+"${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I"$engine/ui/include" \
+    -I.nopenscript/Runtime/include -I.nopenscript/Runtime/src -I"$build/document-host" scripts/test-built-in-document.c \
+    "$engine/build/libnopenui_script.a" "$engine/build/libnopenui.a" -L"$engine/build/runtime/build" \
+    -lnopen_runtime -Wl,-rpath,"$engine/build/runtime/build" -lm -o "$build/test-built-in-document"
+python3 scripts/test-built-in-libraries.py
 topluyo="$build/topluyo-bot-2.0.0.nbl"
 if [[ ! -f "$topluyo" ]]; then
     curl -fsSL --retry 3 -o "$topluyo.download" \

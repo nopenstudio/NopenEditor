@@ -1,6 +1,10 @@
 package studio.nopen.runner
 
+import android.Manifest
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.Intent
 import android.graphics.Typeface
 import android.net.Uri
@@ -15,6 +19,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -30,6 +35,7 @@ import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.runtime.RuntimeLink
 import studio.nopen.editor.ui.NetworkPermissionDialog
 import studio.nopen.editor.ui.Palette
+import studio.nopen.editor.ui.NopenDocumentView
 import studio.nopen.editor.ui.RunScreen
 import studio.nopen.editor.ui.action
 import studio.nopen.editor.ui.column
@@ -40,6 +46,9 @@ import studio.nopen.editor.ui.row
 import java.util.concurrent.Executors
 
 class RuntimeActivity : ComponentActivity() {
+    private lateinit var root: FrameLayout
+    private var document: NopenDocumentView? = null
+    private var documentPanel: FrameLayout? = null
     private lateinit var browser: LinearLayout
     private lateinit var rows: LinearLayout
     private lateinit var status: TextView
@@ -66,7 +75,13 @@ class RuntimeActivity : ComponentActivity() {
                 .onFailure { report("Klasör izni kaydedilemedi. ${it.localizedMessage.orEmpty()}") }
         }
     }
-    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private var afterNotificationPermission: ((Boolean) -> Unit)? = null
+    private val requestNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val callback = afterNotificationPermission
+        afterNotificationPermission = null
+        callback?.invoke(allowed)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,7 +93,7 @@ class RuntimeActivity : ComponentActivity() {
         buildScreen()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (session.isVisible) showBrowser() else finish()
+                if (session.isVisible || documentPanel != null) showBrowser() else finish()
             }
         })
         tree = preferences.getString("last", null)?.toUri()
@@ -95,6 +110,16 @@ class RuntimeActivity : ComponentActivity() {
         if (receive(intent)) setIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        document?.resumeRendering()
+    }
+
+    override fun onPause() {
+        document?.pauseRendering()
+        super.onPause()
+    }
+
     override fun onStop() {
         super.onStop()
         // Keep active Nopen Runtime sessions alive when switching to other apps.
@@ -105,13 +130,14 @@ class RuntimeActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        closeDocument()
         if (isFinishing) session.stop() else session.detachUi()
         io.shutdownNow()
         super.onDestroy()
     }
 
     private fun buildScreen() {
-        val root = FrameLayout(this).apply { setBackgroundColor(Palette.background) }
+        root = FrameLayout(this).apply { setBackgroundColor(Palette.background) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left, safe.top, safe.right,
@@ -160,7 +186,7 @@ class RuntimeActivity : ComponentActivity() {
                 })
             }, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        session = RunScreen(this, NativeNopenRuntime(filesDir), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
+        session = RunScreen(this, NativeNopenRuntime(filesDir, applicationContext), ::showBrowser, { _, _ -> }, backLabel = "← Dosyalar",
             showGameTab = false, canJumpToSource = false).apply { visibility = View.GONE }
         root.addView(browser, FrameLayout.LayoutParams(-1, -1))
         root.addView(session, FrameLayout.LayoutParams(-1, -1))
@@ -255,7 +281,53 @@ class RuntimeActivity : ComponentActivity() {
         allowNetwork: Boolean,
         rules: List<NetAllowRule>,
     ) {
-        ensureNotificationPermission()
+        val policies = AppPolicyInspector.inspectAll(loaded.app, loaded.libraries).map { it.nominal }.toSet()
+        if ("ne:ekran" in policies) {
+            confirmOptionalPolicy("android:bildirim" in policies, "Sistem bildirimleri",
+                "Bu paket Android bildirimleri göndermek istiyor.") { notifications ->
+                withNotificationPermission(notifications) { allowed -> showDocument(loaded, app.uri.toString(), allowed) }
+            }
+            return
+        }
+        confirmOptionalPolicy("android:arkaplan" in policies, "Arka planda çalıştır",
+            "Bu paket ekran kapalıyken de çalışmayı istiyor.") { background ->
+            confirmOptionalPolicy("android:bildirim" in policies, "Sistem bildirimleri",
+                "Bu paket Android bildirimleri göndermek istiyor.") { notifications ->
+                withNotificationPermission(notifications) { allowed ->
+                    startConsole(app, loaded, allowConsole, allowNetwork, rules, background, allowed)
+                }
+            }
+        }
+    }
+
+    private fun confirmOptionalPolicy(requested: Boolean, title: String, detail: String, done: (Boolean) -> Unit) {
+        if (!requested) {
+            done(false)
+            return
+        }
+        AlertDialog.Builder(this).setTitle(title).setMessage(detail)
+            .setPositiveButton("İzin ver") { _, _ -> done(true) }
+            .setNegativeButton("Reddet") { _, _ -> done(false) }
+            .setOnCancelListener { done(false) }
+            .show()
+    }
+
+    private fun withNotificationPermission(requested: Boolean, done: (Boolean) -> Unit) {
+        if (!requested || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED) {
+            done(requested)
+            return
+        }
+        afterNotificationPermission = done
+        requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun startConsole(
+        app: AppDocument, loaded: PackageFiles, allowConsole: Boolean, allowNetwork: Boolean,
+        rules: List<NetAllowRule>, background: Boolean, notifications: Boolean,
+    ) {
+        closeDocument()
         browser.visibility = View.GONE
         session.visibility = View.VISIBLE
         session.start(
@@ -268,26 +340,52 @@ class RuntimeActivity : ComponentActivity() {
                 allowConsole = allowConsole,
                 allowNetwork = allowNetwork,
                 netAllowRules = rules,
+                allowBackground = background,
+                allowNotifications = notifications,
             ),
             false,
         )
     }
 
-    private fun ensureNotificationPermission() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
-        val prefs = getSharedPreferences("runtime_bg", MODE_PRIVATE)
-        if (prefs.getBoolean("asked_notifications", false)) return
-        if (androidx.core.content.ContextCompat.checkSelfPermission(
-                this,
-                android.Manifest.permission.POST_NOTIFICATIONS,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) return
-        prefs.edit { putBoolean("asked_notifications", true) }
-        runCatching { requestNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+    private fun showDocument(files: PackageFiles, projectId: String, notifications: Boolean) {
+        closeDocument()
+        session.stop()
+        val fallback = label("Ekran hazırlanıyor…", size = 14f, color = Palette.muted)
+        val view = NopenDocumentView(this, files.app, files.libraries, projectId, notifications) {
+            fallback.text = it
+            fallback.visibility = View.VISIBLE
+        }
+        val panel = FrameLayout(this)
+        panel.addView(view, FrameLayout.LayoutParams(-1, -1))
+        val tools = row().apply {
+            addView(action("Konsol") {
+                fallback.visibility = if (fallback.isVisible) View.GONE else View.VISIBLE
+            })
+            addView(action("■ Durdur") { showBrowser() })
+        }
+        panel.addView(tools, FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END or android.view.Gravity.TOP))
+        fallback.setBackgroundColor(Palette.panel)
+        fallback.text = if (view.opened) "NopenUI · Ekran" else "NopenUI paketi veya cihaz yazı tipi açılamadı."
+        fallback.visibility = if (view.opened) View.GONE else View.VISIBLE
+        panel.addView(fallback, FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM))
+        document = view
+        documentPanel = panel
+        browser.visibility = View.GONE
+        session.visibility = View.GONE
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        view.resumeRendering()
+    }
+
+    private fun closeDocument() {
+        document?.close()
+        document = null
+        documentPanel?.let(root::removeView)
+        documentPanel = null
     }
 
     private fun showBrowser() {
         request++
+        closeDocument()
         session.stop()
         session.visibility = View.GONE
         browser.visibility = View.VISIBLE

@@ -77,7 +77,8 @@ internal class CanonicalCompiler(
             openAsset("std_native.npm2").use { from -> fixture.outputStream().use { from.copyTo(it) } }
             val sdk = File(stage, "nopen-sdk").apply { mkdir() }
             for (name in sdkAssets()) {
-                if (name == "api4.editor.json" || name.matches(Regex("os\\.[a-z.]+\\.npm2"))) {
+                if (name in setOf("api4.editor.json", "arayuz.ns", "nopen.ui.tree.npm2", "nopen.android.npm2") ||
+                    name.matches(Regex("os\\.[a-z.]+\\.npm2"))) {
                     openAsset("nopen-sdk/$name").use { from ->
                         File(sdk, name).outputStream().use { from.copyTo(it) }
                     }

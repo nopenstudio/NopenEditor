@@ -31,6 +31,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install Android SDK components
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
@@ -40,10 +43,20 @@ jobs:
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Set up pinned NopenUI and Android shaders
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools
+          ./scripts/sync-android-ui.sh
       - name: Build pinned NopenScript compiler and sync C11 runtime
         run: ./scripts/build-canonical-compiler.sh
         env:
           NOPEN_RUNTIME_TOKEN: ${{ secrets.NOPEN_RUNTIME_TOKEN }}
+      - name: Build Android host script library
+        run: |
+          dotnet build .nopenscript/Compiler/Nopen.Compiler.csproj -c Release
+          NOPEN_COMPILER_DLL="$PWD/.nopenscript/Compiler/bin/Release/net10.0/Nopen.Compiler.dll" \
+            ./scripts/build-android-host-library.sh
       - name: Nopen Dil Standardı (ns-style-check)
         run: |
           python3 scripts/ns-style-check.py --self-test
@@ -68,6 +81,21 @@ jobs:
               -dname "CN=Nopen Studio Android Debug,O=Nopen Studio,C=TR"
           fi
           keytool -list -keystore "$store" -storepass android -alias androiddebugkey
+      - name: Prepare Robolectric system images
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/nopen-robolectric"
+          mkdir -p "$directory"
+          base='https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented'
+          while read -r version checksum; do
+            jar="android-all-instrumented-$version.jar"
+            curl -fsSL --retry 4 --retry-max-time 180 -o "$directory/$jar" "$base/$version/$jar"
+            printf '%s  %s\n' "$checksum" "$directory/$jar" | sha256sum -c -
+          done <<'ROBOLECTRIC'
+          13-robolectric-9030017-i7 1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04
+          15-robolectric-12650502-i7 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+          ROBOLECTRIC
+          printf 'NOPEN_ROBOLECTRIC_DIR=%s\n' "$directory" >> "$GITHUB_ENV"
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - name: Report editor interaction unit tests
         run: |
@@ -134,6 +162,7 @@ jobs:
           - \`arm64-v8a\` + \`x86_64\`, 16 KiB ELF + ZIP hizalamalı. İki APK aynı debug sertifikasıyla imzalandı.
 
           - Paket bağımlılıkları derleyicinin beklediği .nbl yol dizisine dönüştürülür. Yazı değişmezleri turuncudur ve kullanılmayan yerel simgeler soluk gösterilir. Topluyo Bot v2 şablonu, parametresiz fiilleri doğrudan çağıran sözdizimini kullanır. Mastar ekleri fiil referansı oluşturur.
+          - Android Vulkan \`NopenUI\` belge yüzeyi (\`VK_KHR_android_surface\`), dokunmatik + Türkçe IME, boşta \`0 FPS\`, onaya bağlı \`ForegroundService\` ve çevrimdışı yerleşik \`arayüz.nbl\` / \`bildirim.nbl\` kitaplıkları eklendi.
 
           ### SHA-256
           - \`NopenEditor-${BASE_VER}-debug.apk\`: \`${EDITOR_SHA}\`

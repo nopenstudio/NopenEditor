@@ -20,7 +20,7 @@ import sys
 from zipfile import ZipFile
 
 path = sys.argv[1]
-with ZipFile(path) as apk:
+with ZipFile(path, metadata_encoding="utf-8") as apk:
     entries = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
     for abi in ("arm64-v8a", "x86_64"):
         assert f"lib/{abi}/libnopen_runtime.so" in entries, f"missing {abi} runtime"
@@ -36,6 +36,9 @@ with ZipFile(path) as apk:
         assert "os.ucbirim" in providers and len(providers["os.ucbirim"]) == 7
         assert "os.us" in providers and len(providers["os.us"]) == 12
         assert all(f"assets/nopen-sdk/{provider}.npm2" in apk.namelist() for provider in providers)
+        for name in ("arayüz.nbl", "bildirim.nbl", "nopen.ui.tree.npm2", "nopen.android.npm2", "arayuz.ns"):
+            assert apk.getinfo(f"assets/nopen-sdk/{name}").file_size > 0, name
+        print("APK_BUILTIN_LIBRARIES PASS arayüz.nbl bildirim.nbl")
         print("APK_SDK PASS providers=20 verbs=273")
     for name in entries:
         elf = apk.read(name)

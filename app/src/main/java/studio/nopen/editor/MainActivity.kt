@@ -77,12 +77,14 @@ import studio.nopen.editor.project.WorkspaceStore
 import studio.nopen.editor.project.isWorkspaceName
 import studio.nopen.editor.project.nsDemoSource
 import studio.nopen.editor.project.BclExample
+import studio.nopen.editor.project.BuiltInLibraries
 import studio.nopen.editor.runtime.AppPolicyInspector
 import studio.nopen.editor.runtime.LocalNopenRuntime
 import studio.nopen.editor.runtime.NetAllowRule
 import studio.nopen.editor.runtime.NopenRuntimeBridge
 import studio.nopen.editor.ui.LibraryCatalogState
 import studio.nopen.editor.ui.NetworkPermissionDialog
+import studio.nopen.editor.ui.NopenDocumentView
 import studio.nopen.editor.ui.Palette
 import studio.nopen.editor.ui.ProjectCenter
 import studio.nopen.editor.ui.ProjectDrawer
@@ -111,6 +113,8 @@ class MainActivity : ComponentActivity() {
     private var saveError: String? = null
 
     private lateinit var root: FrameLayout
+    private var document: NopenDocumentView? = null
+    private var documentPanel: FrameLayout? = null
     private lateinit var editorScreen: LinearLayout
     private lateinit var center: ProjectCenter
     private lateinit var editor: CodeEditor
@@ -227,7 +231,7 @@ class MainActivity : ComponentActivity() {
         } else showProjectCenter()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (runScreen.isVisible) returnToCode()
+                if (runScreen.isVisible || documentPanel != null) returnToCode()
                 else if (editorScreen.isVisible) {
                     if (!drawer.collapse()) safely { showProjectCenter() }
                 } else {
@@ -241,7 +245,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outbound?.let { outState.putString("outbound", it.absolutePath) }
-        outState.putBoolean("editorOpen", editorScreen.isVisible || runScreen.isVisible)
+        outState.putBoolean("editorOpen", editorScreen.isVisible || runScreen.isVisible || documentPanel != null)
         pendingCopy?.let {
             outState.putString("copyWorkspace", it.first)
             outState.putString("copyPath", it.second)
@@ -254,6 +258,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        document?.pauseRendering()
         super.onPause()
         main.removeCallbacks(saveAfterTyping)
         safely { leaveCurrent() }
@@ -262,6 +267,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        document?.resumeRendering()
         val workspace = active ?: return
         val file = currentFile
         safely {
@@ -287,6 +293,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        closeDocument()
         main.removeCallbacks(saveAfterTyping)
         main.removeCallbacks(indexAfterTyping)
         main.removeCallbacks(diagnosticTick)
@@ -840,7 +847,8 @@ class MainActivity : ComponentActivity() {
             launchApp(workspace, path)
             return
         }
-        workspace.open(path, refreshClean = true)
+        val opened = workspace.open(path, refreshClean = true)
+        if (path.endsWith(".ns")) BuiltInLibraries.install(workspace.root, assets, opened.text)
         workspace.activeFile = path
         saveError = null
         refreshEditor()
@@ -906,6 +914,10 @@ class MainActivity : ComponentActivity() {
             listOf(entry)
         } else emptyList()
         selectFirstFile(workspace, candidates + fallback)
+        if (entry != null && workspace.resolve(entry)?.isDirectory == false) {
+            runCatching { BuiltInLibraries.install(workspace.root, assets, workspace.sourceSnapshot(entry)) }
+                .onFailure(::reportFailure)
+        }
         hideKeyboard()
         workspaces[workspace.id] = workspace
         active = workspace
@@ -1353,6 +1365,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startCompiledApp(workspace: Workspace, path: String, bytes: ByteArray, libraries: List<ByteArray>) {
+        val policies = AppPolicyInspector.inspectAll(bytes, libraries).map { it.nominal }.toSet()
+        if ("ne:ekran" in policies && "os:ag" !in policies) {
+            if ("android:bildirim" in policies) {
+                AlertDialog.Builder(this).setTitle("Sistem bildirimleri")
+                    .setMessage("Bu paket Android bildirimleri göndermek istiyor.")
+                    .setPositiveButton("İzin ver") { _, _ ->
+                        ensureNotificationPermission()
+                        displayDocument(workspace, bytes, libraries, true)
+                    }
+                    .setNegativeButton("Reddet") { _, _ -> displayDocument(workspace, bytes, libraries, false) }
+                    .show()
+            } else displayDocument(workspace, bytes, libraries, false)
+            return
+        }
         if (AppPolicyInspector.requestsNetwork(bytes, libraries)) {
             val suggested = buildList {
                 val deps = packages.installedDependencies(workspace)
@@ -1397,6 +1423,40 @@ class MainActivity : ComponentActivity() {
                 workspace.showGameControls,
             )
         }
+    }
+
+    private fun displayDocument(workspace: Workspace, bytes: ByteArray, libraries: List<ByteArray>, notifications: Boolean) {
+        closeDocument()
+        hideKeyboard()
+        val status = label("NopenUI · Ekran", color = Palette.muted).apply {
+            visibility = View.GONE
+            setBackgroundColor(Palette.panel)
+        }
+        val view = NopenDocumentView(this, bytes, libraries, workspace.id, notifications) { message ->
+            status.text = message
+            status.visibility = View.VISIBLE
+        }
+        if (!view.opened) {
+            status.text = getString(R.string.nopenui_open_failed)
+            status.visibility = View.VISIBLE
+        }
+        val panel = FrameLayout(this).apply {
+            addView(view, FrameLayout.LayoutParams(-1, -1))
+            addView(status, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addView(action("■ Durdur") { returnToCode() }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        }
+        document = view
+        documentPanel = panel
+        editorScreen.visibility = View.GONE
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1))
+        view.resumeRendering()
+    }
+
+    private fun closeDocument() {
+        document?.close()
+        document = null
+        documentPanel?.let(root::removeView)
+        documentPanel = null
     }
 
     private fun showLessons() {
@@ -1582,6 +1642,7 @@ class MainActivity : ComponentActivity() {
 
     private fun returnToCode() {
         hideKeyboard()
+        closeDocument()
         runScreen.stop()
         runScreen.visibility = View.GONE
         showEditor()

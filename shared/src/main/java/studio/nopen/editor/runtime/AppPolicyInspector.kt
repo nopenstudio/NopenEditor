@@ -20,25 +20,28 @@ object AppPolicyInspector {
         if ((magic != 0x5050414e && magic != 0x4c424e4e) || buffer.getShort(4).toInt() != 1 || buffer.getShort(6).toInt() !in 1..2) {
             return emptyList()
         }
-        fun section(id: Int): Pair<Int, Int>? {
+        data class Section(val offset: Int, val count: Int, val end: Int)
+        fun section(id: Int): Section? {
             val dir = 48 + (id - 1) * 32
+            if (buffer.getInt(dir) != id) return null
             val count = buffer.getInt(dir + 4)
             val offset = buffer.getLong(dir + 8)
             val length = buffer.getLong(dir + 16)
             if (count < 0 || offset !in 0..bytes.size.toLong() || length !in 0..(bytes.size - offset)) return null
-            return offset.toInt() to count
+            return Section(offset.toInt(), count, (offset + length).toInt())
         }
 
-        val (strOffset, strCount) = section(1) ?: return emptyList()
-        val (polOffset, polCount) = section(13) ?: return emptyList()
-        if (polCount == 0) return emptyList()
+        val (strOffset, strCount, strEnd) = section(1) ?: return emptyList()
+        val (polOffset, polCount, polEnd) = section(13) ?: return emptyList()
+        if (polCount == 0 || strCount > (strEnd - strOffset) / 4 ||
+            polCount > (polEnd - polOffset) / 16) return emptyList()
 
         val strings = ArrayList<String>(strCount)
         var pos = strOffset
         repeat(strCount) {
-            if (pos + 4 > bytes.size) return emptyList()
+            if (strEnd - pos < 4) return emptyList()
             val len = buffer.getInt(pos)
-            if (len < 0 || pos + 4 + len > bytes.size) return emptyList()
+            if (len < 0 || len > strEnd - pos - 4) return emptyList()
             strings += bytes.copyOfRange(pos + 4, pos + 4 + len).toString(Charsets.UTF_8)
             pos += 4 + len
         }
@@ -46,7 +49,6 @@ object AppPolicyInspector {
         buildList(polCount) {
             for (i in 0 until polCount) {
                 val entry = polOffset + i * 16
-                if (entry + 16 > bytes.size) break
                 val rootIdx = buffer.getInt(entry)
                 val pathIdx = buffer.getInt(entry + 4)
                 val mask = buffer.getInt(entry + 8)

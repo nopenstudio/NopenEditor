@@ -57,3 +57,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")
 }
+
+val collectFreeTypeNotice by tasks.registering(Copy::class) {
+    from(rootProject.file(".android-ui/freetype/docs/FTL.TXT"))
+    into(layout.buildDirectory.dir("generated/android-ui-notices/licenses"))
+    rename { "FreeType.txt" }
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/android-ui-notices"))
+tasks.named("preBuild") { dependsOn(collectFreeTypeNotice) }

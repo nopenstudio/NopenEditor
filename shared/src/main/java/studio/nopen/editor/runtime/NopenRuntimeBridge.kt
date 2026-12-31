@@ -18,6 +18,8 @@ interface NopenRuntimeBridge {
         val allowNetwork: Boolean = false,
         val netAllowRules: List<NetAllowRule> = emptyList(),
         val netCaPem: ByteArray? = null,
+        val allowBackground: Boolean = false,
+        val allowNotifications: Boolean = false,
     )
 
     val backendName: String

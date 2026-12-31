@@ -10,8 +10,8 @@ android {
         applicationId = "studio.nopen.runner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.5.2-alpha"
+        versionCode = 12
+        versionName = "0.6.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -53,3 +53,17 @@ bash scripts/verify-debug-apks.sh
 ## Lisans
 
 Nopen Editor ve Nopen Runtime kaynakları [Apache-2.0](LICENSE) ile lisanslanır. Editördeki Topluyo Bot Şablonu’nun ürettiği NopenScript bot kaynak örneği ve [Topluyo Bot SDK](https://github.com/nopenstudio/topluyo-ns) [MIT](LICENSES/MIT.txt) kapsamındadır. Üçüncü taraf bileşenleri kendi bildirimlerini taşır. [Telif bildirimi](NOTICE)
+
+## Android NopenUI ve host denemeleri
+
+Android derlemesinden önce `./scripts/sync-android-ui.sh` komutunu çalıştırın.
+Shader derlemesi için `glslangValidator` gerekir. `ne:ekran` isteyen
+arayüz belgeleri Nopen Runtime'ın Vulkan yüzeyinde açılır. Android Vulkan
+desteği bulunamazsa Runtime bir hata gösterir.
+
+`android:arkaplan` onayıyla konsol programı Android ön plan servisinde
+çalıştırılabilir. Android, derin Doze sırasında ağ erişimini askıya alabilir.
+`android:bildirim` ve sistem bildirim izni, konsol programının
+`bildirim.nbl` üzerinden sistem bildirimi göndermesini sağlar.
+`scripts/build-android-host-library.sh` ayrı Android manifestini ve
+`bildirim.nbl` kütüphanesini üretir.

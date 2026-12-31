@@ -109,4 +109,22 @@ internal val api35Examples = listOf(
             }
         }
     """.trimIndent() + "\n"),
+    BclExample("Mobil Arayüz ve Bildirim", "Mobil Arayüz ve Bildirim", """
+        kat "arayüz".
+        kat "bildirim".
+
+        Pencere oluştur Ana Ekran: {
+            Karbon Tema >> tema.
+            "Mobil Arayüz" >> metin.
+            Düğme oluştur Bildirim Düğmesi: {
+                "Bildirim gönder" >> metin.
+                Birincil >> rol.
+                Fiil oluştur tıkla: {
+                    Sonuç: "Nopen", "Bildirim hazır.", "Örnek", "örnek", 0, 0 >> bildirim gönder.
+                    Sonuç = 1 ise { "Bildirim gönderildi" >> bu'daki metin. }
+                    Sonuç = 0 ise { "Bildirim izni gerekli" >> bu'daki metin. }
+                }
+            }
+        }
+    """.trimIndent() + "\n"),
 )

@@ -12,3 +12,5 @@ local.properties
 /.nopenscript/
 /app/src/main/cpp/upstream/
 /app/src/main/cpp/.nopen-sync.*/
+
+/.android-ui/

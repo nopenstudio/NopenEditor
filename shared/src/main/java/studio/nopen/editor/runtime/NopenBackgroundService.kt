@@ -89,7 +89,9 @@ object BackgroundRuntimeHost {
             ticket = generation
         }
 
-        NopenBackgroundService.start(ctx, newRequest.relativePath, statusTextFor(Phase.CHECKING_SOURCE))
+        if (newRequest.allowBackground) {
+            NopenBackgroundService.start(ctx, newRequest.relativePath, statusTextFor(Phase.CHECKING_SOURCE))
+        }
 
         val listener = object : NopenRuntimeBridge.Listener {
             private val pending = ConsoleBuffer()
@@ -156,6 +158,7 @@ object BackgroundRuntimeHost {
                     val activeCtx: Context?
                     val path: String
                     val shouldStopService: Boolean
+                    val backgroundAllowed: Boolean
                     synchronized(lock) {
                         if (generation != ticket) return@post
                         if (phase == next) return@post
@@ -170,9 +173,10 @@ object BackgroundRuntimeHost {
                         target = observer
                         activeCtx = appContext
                         path = request?.relativePath.orEmpty()
+                        backgroundAllowed = request?.allowBackground == true
                         shouldStopService = !isActivePhase(next)
                     }
-                    if (activeCtx != null) {
+                    if (activeCtx != null && backgroundAllowed) {
                         if (shouldStopService) {
                             NopenBackgroundService.stop(activeCtx)
                         } else {
@@ -385,8 +389,9 @@ class NopenBackgroundService : Service() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Nopen çalışıyor · $programName")
-            .setContentText(statusText)
+            .setContentTitle("Nopen Runtime · Bağlı")
+            .setContentText("$programName · $statusText")
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .apply {
