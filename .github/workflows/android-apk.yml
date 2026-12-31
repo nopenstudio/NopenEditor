@@ -81,6 +81,21 @@ jobs:
               -dname "CN=Nopen Studio Android Debug,O=Nopen Studio,C=TR"
           fi
           keytool -list -keystore "$store" -storepass android -alias androiddebugkey
+      - name: Prepare Robolectric system images
+        run: |
+          set -euo pipefail
+          directory="$RUNNER_TEMP/nopen-robolectric"
+          mkdir -p "$directory"
+          base='https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented'
+          while read -r version checksum; do
+            jar="android-all-instrumented-$version.jar"
+            curl -fsSL --retry 4 --retry-max-time 180 -o "$directory/$jar" "$base/$version/$jar"
+            printf '%s  %s\n' "$checksum" "$directory/$jar" | sha256sum -c -
+          done <<'ROBOLECTRIC'
+          13-robolectric-9030017-i7 1c3fd182c03d47626686ca3b39c4ec5bdb0898b1056f4eb8f96f32c6209a5c04
+          15-robolectric-12650502-i7 33c2d7cc4186d4605269d5d411fa1818972c5b30a9f70bfbbd3d430b076af52f
+          ROBOLECTRIC
+          printf 'NOPEN_ROBOLECTRIC_DIR=%s\n' "$directory" >> "$GITHUB_ENV"
       - run: ./gradlew testDebugUnitTest lintDebug assembleDebug
       - name: Report editor interaction unit tests
         run: |

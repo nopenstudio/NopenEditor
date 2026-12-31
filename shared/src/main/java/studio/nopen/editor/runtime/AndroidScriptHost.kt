@@ -1,6 +1,7 @@
 package studio.nopen.editor.runtime
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
@@ -92,6 +93,8 @@ private class PrivateProjectStore(context: Context, namespace: String) {
     private val preferences = context.getSharedPreferences("nopen-private-$namespace", Context.MODE_PRIVATE)
     private val alias = "nopen-project-$namespace"
 
+    // SharedPreferences.edit from KTX discards the synchronous commit result.
+    @SuppressLint("UseKtx")
     fun write(key: String, value: String): Boolean {
         if (!validKey(key) || value.length > 4096) return false
         if (value.isEmpty()) return preferences.edit().remove(key).commit()

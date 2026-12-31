@@ -1,5 +1,6 @@
 package studio.nopen.editor.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.text.InputType
@@ -26,6 +27,8 @@ private object NativeDocument {
     external fun close(handle: Long)
 }
 
+// Native document bytes are required when constructing this programmatic view.
+@SuppressLint("ViewConstructor")
 class NopenDocumentView(
     context: Context,
     app: ByteArray,
@@ -36,6 +39,7 @@ class NopenDocumentView(
     private var active = false
     private var bound = false
     private var textFocused = false
+    private var tapped = false
     private var previousFling = 0
     private var flingX = 0f
     private var flingY = 0f
@@ -51,7 +55,7 @@ class NopenDocumentView(
         }
 
         override fun onSingleTapUp(event: MotionEvent): Boolean {
-            performClick()
+            tapped = true
             send(POINTER_DOWN, event.x, event.y)
             send(POINTER_UP, event.x, event.y, requestIme = true)
             return true
@@ -140,7 +144,12 @@ class NopenDocumentView(
         schedule()
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean = gestures.onTouchEvent(event)
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        tapped = false
+        val handled = gestures.onTouchEvent(event)
+        if (tapped) performClick()
+        return handled
+    }
 
     override fun performClick(): Boolean {
         super.performClick()
